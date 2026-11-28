@@ -84,6 +84,32 @@ Com o perfil ativo: `MoreGames` não renderiza, `useInstall` fica `unsupported` 
 quando o portal pede silêncio. `portalBlocks('serviceWorker' | 'externalLinks')` é para o build e para o jogo decidirem (service worker
 desligado, sem links para fora). O guard `assertNoDirectAdSdk` barra o global `CrazyGames` e `sdk.crazygames.com` fora de `src/ads`.
 
+## AdMob (app, casca Capacitor)
+
+`AdMobProvider` (`admob.ts`) é o único código que fala com o plugin de AdMob da casca (`shell/`). O jogo não instala o plugin: a casca o expõe em `window.Capacitor.Plugins.AdMob` e a base o usa pela interface `AdMobBridge`.
+
+```ts
+const app = adMobFromEnv(import.meta.env, { bannerHeight: 50 }); // null fora da casca
+const provider = app?.ads ?? adSenseFromEnv(import.meta.env) ?? new NoAdsProvider();
+const consent = app?.consent ?? null;                             // o mesmo serve ao PrivacyChoicesButton
+```
+
+| `AdProvider` | Plugin |
+| --- | --- |
+| `init(policy)` | UMP (`consent.init()` e `consent.request()`), depois `initialize` com as tags de idade. Só segue se o UMP liberar |
+| `preload` / `isReady` | `prepareInterstitial` / `prepareRewardVideoAd`; pronto = carregado há menos de 50 min. Sem anúncio, tenta de novo depois de 30 s |
+| `showInterstitial()` | `showInterstitial`; `true` só depois de `interstitialAdDismissed` |
+| `showRewarded()` | `showRewardVideoAd`; `earned` só com `onRewardedVideoAdReward` antes de fechar |
+| `showBanner(placement, slot)` | `showBanner` 320x50, `TOP_CENTER`, com a margem que o põe em cima do `slot` |
+| `appOpen` | `loadAppOpen` / `showAppOpen`. Quem decide se aparece é o `AdsController.appOpenOnReturn` |
+
+- **IDs.** `VITE_ADS_TEST=1` usa os blocos de teste do Google (`ADMOB_TEST_UNITS`) e ignora os reais. Os reais vêm de `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED` e `VITE_ADMOB_APP_OPEN`, só no build de release. Sem modo de teste e sem nenhum bloco válido, `adMobFromEnv` devolve `null`.
+- **Idade desconhecida é o padrão** (`UNKNOWN_AGE_AD_POLICY`): `tagForChildDirectedTreatment`, `tagForUnderAgeOfConsent` e `maxAdContentRating: 'General'`. Só passe outra `policy` quando o jogo souber que o jogador é adulto.
+- **Não personalizado.** Todo pedido leva `npa: true`, a não ser com `policy.nonPersonalized === false`, sem `childDirected` e `consent.state() === 'personalized'`. No app esse estado não acontece hoje: o plugin não expõe os propósitos TCF, então o `UmpConsentProvider` nunca passa de `non-personalized`.
+- **Banner.** É uma view nativa por cima da página, parada na tela. O provider só a deixa visível enquanto o `slot` está inteiro na tela, na mesma posição e sem nada por cima (confere a cada 300 ms e em `scroll`/`resize`); senão esconde (`hideBanner`) e traz de volta (`resumeBanner`) sem novo pedido.
+- **Nunca prende o jogo.** Falha do UMP, do SDK ou da rede vira "sem anúncio". Anúncio de tela cheia que não aparece em 8 s é abandonado.
+- **App open no plugin.** O plugin 8.5.1 não aceita `npa` no app open; a casca aplica um patch (`shell/patches`) e o `build.ts` falha se ele faltar.
+
 ## Consentimento (`ConsentProvider`)
 
 Anúncio personalizado só com consentimento explícito de adulto; sem isso, tudo sai não personalizado. O jogo e o
@@ -96,7 +122,7 @@ Anúncio personalizado só com consentimento explícito de adulto; sem isso, tud
 | `GoogleConsentProvider` | web (`consent-google.ts`) | CMP do Google (AdSense > Privacidade e mensagens), lido por `__tcfapi` (TCF v2) e reaberto por `googlefc.showRevocationMessage()` |
 | `NoCmpConsentProvider` | qualquer | sem CMP: sempre `non-personalized`; não há o que rever |
 | `FakeConsentProvider` | testes | formulário de um passo: `respond('accept' \| 'decline')`, conta `responses` |
-| UMP (Capacitor) | app (`consent-app.ts`) | **não implementado**: a casca existe (`shell/`, racolabs/jogos-base#32); o plugin do UMP entra com o AdMob (racolabs/jogos-base#33). O arquivo documenta o mapa UMP -> interface e os tipos do plugin (`UmpBridge`) |
+| `UmpConsentProvider` | app (`consent-app.ts`) | UMP do Google pelo plugin de AdMob da casca (`capacitorUmpBridge`). Lê o estado, abre o formulário quando a lei pede e diz se já pode pedir anúncio (`canRequestAds`). Hoje nunca chega a `personalized` (o plugin não expõe os propósitos TCF) |
 
 ```ts
 const consent = new GoogleConsentProvider();           // ou new NoCmpConsentProvider() em desenvolvimento

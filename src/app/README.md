@@ -75,4 +75,4 @@ Se o jogador volta antes de `sessionGapSec`, a sessão continua com o mesmo `sid
 
 - Sem rede na hora do envio, os eventos ficam na fila em memória e se perdem se o app for encerrado. Fila persistente não foi feita.
 - O Analisa recusa a origem do app (`https://localhost`) até ela entrar nas origens permitidas de cada jogo no painel.
-- `AdProvider` ainda não tem app open: `AdsController.appOpenBlock()` e `appOpenResult()` são o encaixe para o adaptador do AdMob (racolabs/jogos-base#33).
+- App open: o `AppSession` chama `ads.appOpenOnReturn(awaySec)` na abertura e em cada volta. Só aparece com fornecedor que tenha `appOpen` (AdMob, na casca), no máximo 1 por dia e só depois de 4 horas fora; volta curta não gera evento.

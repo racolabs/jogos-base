@@ -27,6 +27,21 @@ export {
 } from './portal.ts';
 export * from './signals.ts';
 export { adDecisionData, AdsController, type AdDecision, type AdsControllerOptions, type AppReturn, type RewardedUse } from './controller.ts';
+export {
+  ADMOB_TEST_UNITS,
+  adMobBridgeOf,
+  adMobFromEnv,
+  AdMobProvider,
+  UNKNOWN_AGE_AD_POLICY,
+  type AdMobBannerRequest,
+  type AdMobBridge,
+  type AdMobInitOptions,
+  type AdMobListenerHandle,
+  type AdMobOptions,
+  type AdMobRequest,
+  type AdMobSetup,
+  type AdMobUnits,
+} from './admob.ts';
 export { ADSENSE_SCRIPT, adSenseFromEnv, AdSenseProvider, type AdBreakConfig, type AdSenseOptions } from './adsense.ts';
 export {
   allowsPersonalization,
@@ -48,4 +63,14 @@ export {
   type TcData,
   type TcfApi,
 } from './consent-google.ts';
-export type { UmpBridge, UmpConsentInfo, UmpConsentStatus, UmpPrivacyOptionsStatus } from './consent-app.ts';
+export {
+  capacitorUmpBridge,
+  UmpConsentProvider,
+  type CapacitorUmpInfo,
+  type CapacitorUmpPlugin,
+  type UmpBridge,
+  type UmpConsentInfo,
+  type UmpConsentOptions,
+  type UmpConsentStatus,
+  type UmpPrivacyOptionsStatus,
+} from './consent-app.ts';

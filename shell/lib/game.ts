@@ -133,8 +133,49 @@ export function gameResourcesXml(game: ShellGame): string {
   ].join('\n');
 }
 
+/** App ID de teste do AdMob para Android (público, da documentação do Google). */
+export const ADMOB_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
+
+const ADMOB_APP = /^ca-app-pub-\d{16}~\d{10}$/;
+const ADMOB_UNIT = /^ca-app-pub-\d{16}\/\d{10}$/;
+/** Variáveis de ambiente dos blocos de anúncio reais (lidas pelo jogo no build web, por `adMobFromEnv`). */
+export const ADMOB_UNIT_VARS = ['VITE_ADMOB_BANNER', 'VITE_ADMOB_INTERSTITIAL', 'VITE_ADMOB_REWARDED', 'VITE_ADMOB_APP_OPEN'] as const;
+
+export interface AdMobBuild {
+  /** Vai no AndroidManifest (com.google.android.gms.ads.APPLICATION_ID). */
+  appId: string;
+  /** Variáveis que o build web do jogo recebe. */
+  webEnv: Record<string, string>;
+}
+
+/**
+ * Os ids de anúncio de um build. Debug: sempre os de teste do Google, mesmo que os reais estejam no ambiente
+ * (anúncio real em aparelho de teste derruba a conta). Release: os reais, só por variável de ambiente
+ * (ADMOB_APP_ID e VITE_ADMOB_*); falta ou formato errado falha o build em vez de sair sem anúncio.
+ */
+export function adMobBuild(variant: 'debug' | 'release', env: Record<string, string | undefined>): AdMobBuild {
+  const cleared = Object.fromEntries(ADMOB_UNIT_VARS.map((k) => [k, '']));
+  if (variant === 'debug') return { appId: ADMOB_TEST_APP_ID, webEnv: { ...cleared, VITE_ADS_TEST: '1' } };
+  const appId = (env.ADMOB_APP_ID ?? '').trim();
+  if (!ADMOB_APP.test(appId)) throw new Error('Release: defina ADMOB_APP_ID (ca-app-pub-...~...) no ambiente. Ele nunca fica no repositório.');
+  if (appId === ADMOB_TEST_APP_ID) throw new Error('Release: ADMOB_APP_ID é o App ID de teste do Google.');
+  const webEnv: Record<string, string> = { VITE_ADS_TEST: '' };
+  for (const key of ADMOB_UNIT_VARS) {
+    const value = (env[key] ?? '').trim();
+    if (!ADMOB_UNIT.test(value)) throw new Error(`Release: defina ${key} (ca-app-pub-.../...) no ambiente.`);
+    if (value.startsWith('ca-app-pub-3940256099942544/')) throw new Error(`Release: ${key} é um bloco de teste do Google.`);
+    webEnv[key] = value;
+  }
+  return { appId, webEnv };
+}
+
+/** Ids de AdMob (app ou bloco) num texto que não são os de teste do Google. Um APK de debug não pode levar nenhum. */
+export function realAdMobIds(text: string): string[] {
+  return [...new Set(text.match(/ca-app-pub-\d{16}[~/]\d{10}/g) ?? [])].filter((id) => !id.startsWith('ca-app-pub-3940256099942544'));
+}
+
 /** android/game.properties: o que o Gradle lê (só ASCII; o nome com acento vai no XML). */
-export function gameProperties(game: ShellGame, version: { name: string; code: number }): string {
+export function gameProperties(game: ShellGame, version: { name: string; code: number }, admobAppId: string): string {
   return [
     `# Gerado por shell/build.ts para '${game.id}'. Não edite: mude shell/games.json.`,
     `id=${game.id}`,
@@ -142,6 +183,7 @@ export function gameProperties(game: ShellGame, version: { name: string; code: n
     `versionName=${version.name}`,
     `versionCode=${version.code}`,
     `orientation=${game.orientacao === 'portrait' ? 'portrait' : 'unspecified'}`,
+    `admobAppId=${admobAppId}`,
     '',
   ].join('\n');
 }
@@ -157,9 +199,14 @@ export function droppedFromApp(path: string): boolean {
   return p.startsWith('og/');
 }
 
-/** Tira do HTML o registro do service worker e o link do manifesto do PWA (os arquivos não vão no app). */
+/**
+ * Tira do HTML o registro do service worker e o link do manifesto do PWA (os arquivos não vão no app) e o bloco
+ * "Sobre o jogo" (`rl-about`, texto do site para buscador e para o AdSense): no app ele ficaria embaixo do jogo,
+ * deixando a tela rolar, sempre que a página de idioma (/pt/) fosse aberta em vez da raiz.
+ */
 export function htmlForApp(html: string): string {
   return html
+    .replace(/[ \t]*<section\b[^>]*\bclass="rl-about"[^>]*>[\s\S]*?<\/section>[ \t]*\r?\n?/g, '')
     .replace(/[ \t]*<script\b[^>]*\bsrc="[^"]*registerSW\.js"[^>]*>\s*<\/script>[ \t]*\r?\n?/g, '')
     .replace(/[ \t]*<link\b[^>]*\brel="manifest"[^>]*>[ \t]*\r?\n?/g, '');
 }

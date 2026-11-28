@@ -15,7 +15,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf } from './lib/game.ts';
+import { adMobBuild, apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, realAdMobIds, versionCodeOf } from './lib/game.ts';
 
 const shell = dirname(fileURLToPath(import.meta.url));
 const android = join(shell, 'android');
@@ -189,10 +189,12 @@ function main(): void {
   const versionName = pkg.version ?? '';
   const version = { name: versionName, code: opts.versionCode ?? versionCodeOf(versionName) };
   const dist = join(repo, 'dist');
+  const ads = adMobBuild('debug', process.env);
   if (!opts.skipWebBuild) {
     step(`Build web de '${game.id}' em ${repo}`);
     // AdSense não pode rodar dentro de app: o build do app sai sempre sem ele (e nunca como build de portal).
-    const env = { ...process.env, VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'android' };
+    // AdMob: este script só gera debug, então o jogo recebe sempre os blocos de teste do Google.
+    const env = { ...process.env, VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'android', ...ads.webEnv };
     run('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, env, shell: isWindows });
     run('pnpm', ['build'], { cwd: repo, env, shell: isWindows });
   }
@@ -204,8 +206,13 @@ function main(): void {
   const files = copyWeb(dist, www);
   for (const rel of files) {
     if (!/\.(js|html)$/.test(rel)) continue;
-    if (/\bca-pub-\d{6,}/.test(readFileSync(join(www, rel), 'utf8'))) {
+    const text = readFileSync(join(www, rel), 'utf8');
+    if (/\bca-pub-\d{6,}/.test(text)) {
       throw new Error(`O dist tem um id de AdSense (${rel}). AdSense não pode rodar em app: gere o dist por este script, sem --skip-web-build.`);
+    }
+    // Debug só com ids de teste: um dist feito fora deste script (com VITE_ADMOB_* reais) não entra no APK.
+    if (realAdMobIds(text).length > 0) {
+      throw new Error(`O dist tem bloco real de AdMob (${rel}), e este build é de debug. Gere o dist por este script, sem --skip-web-build.`);
     }
   }
 
@@ -215,7 +222,7 @@ function main(): void {
   const size = pngSize(icon);
   if (size.width !== size.height || size.width < 432) throw new Error(`Ícone ${game.icone}: ${size.width}x${size.height}; precisa ser quadrado, com 432 px ou mais.`);
   writeFileSync(join(shell, 'capacitor.config.json'), `${JSON.stringify(capacitorConfig(game), null, 2)}\n`);
-  writeFileSync(join(android, 'game.properties'), gameProperties(game, version));
+  writeFileSync(join(android, 'game.properties'), gameProperties(game, version, ads.appId));
   const res = join(android, 'app', 'src', 'game', 'res');
   rmSync(res, { recursive: true, force: true });
   for (const dir of ['values', 'values-night', 'drawable-nodpi', 'mipmap-xxxhdpi']) mkdirSync(join(res, dir), { recursive: true });
@@ -225,6 +232,12 @@ function main(): void {
   // Antes do Android 8 não há ícone adaptativo: vale o PNG inteiro.
   copyFileSync(icon, join(res, 'mipmap-xxxhdpi', 'ic_launcher.png'));
 
+  // O app open do plugin de AdMob só sai não personalizado com o patch de shell/patches (aplicado pelo pnpm install).
+  const appOpen = join(shell, 'node_modules', '@capacitor-community', 'admob', 'android', 'src', 'main', 'java', 'com', 'getcapacitor', 'community', 'admob', 'appopen', 'AppOpenAdPlugin.kt');
+  if (!existsSync(appOpen) || !readFileSync(appOpen, 'utf8').includes('call.getBoolean("npa"')) {
+    throw new Error('O plugin de AdMob está sem o patch do app open não personalizado. Rode "pnpm install --frozen-lockfile --ignore-workspace" na pasta shell.');
+  }
+
   // --- 4. Capacitor: copia www/ para o projeto nativo e liga os plugins -----------------------------
   step('cap sync android');
   run(process.execPath, [join(shell, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor'), 'sync', 'android'], { cwd: shell });
@@ -233,8 +246,9 @@ function main(): void {
   if (existsSync(join(publicDir, 'sw.js'))) throw new Error('O service worker foi parar no pacote.');
 
   // --- 5. O APK de debug ---------------------------------------------------------------------------
-  step('gradlew assembleDebug');
-  gradle(['assembleDebug', '--console=plain', '-q'], { ...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk });
+  // clean: o projeto é o mesmo para todos os jogos, e sobras do jogo anterior (outro pacote) quebram o build.
+  step('gradlew clean assembleDebug');
+  gradle(['clean', 'assembleDebug', '--console=plain', '-q'], { ...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk });
   const built = join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
   if (!existsSync(built)) throw new Error(`O Gradle não deixou o APK em ${built}.`);
 

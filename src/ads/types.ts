@@ -22,8 +22,22 @@ export interface AdPolicy {
 
 export const DEFAULT_AD_POLICY: Readonly<AdPolicy> = Object.freeze({ nonPersonalized: true, childDirected: false });
 
+/**
+ * Anúncio de abertura (app open), que só existe no app. Quem decide SE ele aparece é o AdsController
+ * (no máximo 1 por dia, só na volta depois de 4 horas fora); o provider só carrega e mostra.
+ */
+export interface AppOpenAds {
+  isReady(): boolean;
+  /** Carrega um anúncio de abertura. Nunca rejeita. */
+  preload(): Promise<void>;
+  /** Resolve quando o anúncio fecha. true se apareceu. */
+  show(): Promise<boolean>;
+}
+
 export interface AdProvider {
   readonly id: string;
+  /** Opcional. Só provider de app (AdMob) tem. O jogo não chama isto direto: é o AdsController, na volta ao app. */
+  readonly appOpen?: AppOpenAds;
   /**
    * Opcional. Só provider de portal (CrazyGames...) tem: eventos de carregamento e de jogo que o portal mede.
    * O jogo não lê isto direto: usa `portalOf(provider)`, que devolve um objeto sem efeito quando não há portal.

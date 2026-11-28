@@ -205,14 +205,49 @@ export class AdsController {
   }
 
   /**
-   * Pode mostrar o anúncio de abertura nesta volta? `awaySec` é o que appForegrounded devolveu; `ready` vem do
-   * adaptador (AdProvider ainda não tem app open: racolabs/jogos-base#33). Registra a decisão quando bloqueia.
+   * Pode mostrar o anúncio de abertura nesta volta? `awaySec` é o que appForegrounded devolveu. Registra a decisão
+   * quando bloqueia. O caminho normal é appOpenOnReturn, que já confere, mostra e carimba.
    */
   appOpenBlock(opts: { awaySec: number | null; ready: boolean }): AppOpenBlock | null {
     this.rollDay();
     const block = appOpenBlock(this.state, this.cfg, this.now(), opts);
     if (block !== null) this.decide({ format: 'app_open', outcome: 'blocked', block });
     return block;
+  }
+
+  /**
+   * Na volta ao app (ou na abertura): mostra o anúncio de abertura se a regra deixa e o fornecedor tem um.
+   * `awaySec` é o que appForegrounded devolveu. Volta curta não é momento de app open e não gera registro;
+   * quando a regra deixa mas não há anúncio carregado, espera até `appOpenWaitSec` e segue sem ele.
+   */
+  async appOpenOnReturn(awaySec: number | null): Promise<boolean> {
+    const ads = this.provider.appOpen;
+    if (!ads) return false;
+    // Volta curta (ou primeira abertura) não é momento de app open, para ninguém: nada a conferir nem a registrar.
+    if (awaySec === null || awaySec < this.cfg.appOpenAwaySec) return false;
+    this.rollDay();
+    const rule = appOpenBlock(this.state, this.cfg, this.now(), { awaySec, ready: true });
+    if (rule !== null) {
+      this.decide({ format: 'app_open', outcome: 'blocked', block: rule });
+      return false;
+    }
+    if (this.showing !== null) return false;
+    if (!ads.isReady()) {
+      await Promise.race([ads.preload(), new Promise<void>((resolve) => setTimeout(resolve, this.cfg.appOpenWaitSec * 1000))]);
+      if (!ads.isReady() || this.showing !== null) {
+        this.decide({ format: 'app_open', outcome: 'blocked', block: 'not-ready' });
+        return false;
+      }
+    }
+    this.showing = 'app_open';
+    let shown = false;
+    try {
+      shown = await ads.show();
+    } finally {
+      this.showing = null;
+    }
+    this.appOpenResult(shown);
+    return shown;
   }
 
   /** O adaptador mostrou (ou tentou mostrar) o anúncio de abertura: carimba e conta no dia. */

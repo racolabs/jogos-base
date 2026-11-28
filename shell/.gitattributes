@@ -1,0 +1,3 @@
+# O patch precisa bater byte a byte com os fontes do pacote (LF), também num checkout do Windows.
+*.patch text eol=lf
+android/gradlew text eol=lf
