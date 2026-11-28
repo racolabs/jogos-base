@@ -223,9 +223,10 @@ export class AdsController {
   async appOpenOnReturn(awaySec: number | null): Promise<boolean> {
     const ads = this.provider.appOpen;
     if (!ads) return false;
+    // Volta curta (ou primeira abertura) não é momento de app open, para ninguém: nada a conferir nem a registrar.
+    if (awaySec === null || awaySec < this.cfg.appOpenAwaySec) return false;
     this.rollDay();
     const rule = appOpenBlock(this.state, this.cfg, this.now(), { awaySec, ready: true });
-    if (rule === 'no-return' || rule === 'short-away') return false;
     if (rule !== null) {
       this.decide({ format: 'app_open', outcome: 'blocked', block: rule });
       return false;

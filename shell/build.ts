@@ -15,7 +15,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { adMobBuild, apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf } from './lib/game.ts';
+import { adMobBuild, apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, realAdMobIds, versionCodeOf } from './lib/game.ts';
 
 const shell = dirname(fileURLToPath(import.meta.url));
 const android = join(shell, 'android');
@@ -206,8 +206,13 @@ function main(): void {
   const files = copyWeb(dist, www);
   for (const rel of files) {
     if (!/\.(js|html)$/.test(rel)) continue;
-    if (/\bca-pub-\d{6,}/.test(readFileSync(join(www, rel), 'utf8'))) {
+    const text = readFileSync(join(www, rel), 'utf8');
+    if (/\bca-pub-\d{6,}/.test(text)) {
       throw new Error(`O dist tem um id de AdSense (${rel}). AdSense não pode rodar em app: gere o dist por este script, sem --skip-web-build.`);
+    }
+    // Debug só com ids de teste: um dist feito fora deste script (com VITE_ADMOB_* reais) não entra no APK.
+    if (realAdMobIds(text).length > 0) {
+      throw new Error(`O dist tem bloco real de AdMob (${rel}), e este build é de debug. Gere o dist por este script, sem --skip-web-build.`);
     }
   }
 

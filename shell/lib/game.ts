@@ -169,6 +169,11 @@ export function adMobBuild(variant: 'debug' | 'release', env: Record<string, str
   return { appId, webEnv };
 }
 
+/** Ids de AdMob (app ou bloco) num texto que não são os de teste do Google. Um APK de debug não pode levar nenhum. */
+export function realAdMobIds(text: string): string[] {
+  return [...new Set(text.match(/ca-app-pub-\d{16}[~/]\d{10}/g) ?? [])].filter((id) => !id.startsWith('ca-app-pub-3940256099942544'));
+}
+
 /** android/game.properties: o que o Gradle lê (só ASCII; o nome com acento vai no XML). */
 export function gameProperties(game: ShellGame, version: { name: string; code: number }, admobAppId: string): string {
   return [

@@ -255,6 +255,100 @@ describe('AdMobProvider: premiado', () => {
     const { ads } = setup();
     expect(await ads.showRewarded()).toBe('unavailable');
   });
+  it('como o plugin de verdade: fechar antes do fim rejeita a chamada e só depois avisa que fechou; é "dismissed"', async () => {
+    const fake = fakeBridge();
+    let rejectShow: (e: Error) => void = () => {};
+    const real: AdMobBridge = {
+      ...fake.bridge,
+      showRewardVideoAd: () => {
+        fake.emit('onRewardedVideoAdShowed');
+        return new Promise((_, reject) => (rejectShow = reject));
+      },
+    };
+    const ads = new AdMobProvider({ bridge: real, units: UNITS });
+    await ads.preload('rewarded');
+    let result: string | undefined;
+    void ads.showRewarded().then((r) => (result = r));
+    await flush();
+    rejectShow(new Error('Rewarded ad dismissed before earning a reward.'));
+    await flush();
+    fake.emit('onRewardedVideoAdDismissed');
+    await flush();
+    expect(result).toBe('dismissed');
+  });
+  it('como o plugin de verdade: o prêmio responde a chamada antes de o vídeo fechar, e o resultado espera o fechar', async () => {
+    const fake = fakeBridge();
+    let resolveShow: (v: unknown) => void = () => {};
+    const real: AdMobBridge = {
+      ...fake.bridge,
+      showRewardVideoAd: () => {
+        fake.emit('onRewardedVideoAdShowed');
+        return new Promise((resolve) => (resolveShow = resolve));
+      },
+    };
+    const ads = new AdMobProvider({ bridge: real, units: UNITS });
+    await ads.preload('rewarded');
+    let result: string | undefined;
+    void ads.showRewarded().then((r) => (result = r));
+    await flush();
+    fake.emit('onRewardedVideoAdReward');
+    resolveShow({ type: 'Reward', amount: 1 });
+    await flush();
+    expect(result).toBeUndefined();
+    fake.emit('onRewardedVideoAdDismissed');
+    await flush();
+    expect(result).toBe('earned');
+  });
+  it('o jogador sai do app no meio do vídeo e volta muito depois: o fim ainda vale (sem teto depois que começou)', async () => {
+    vi.useFakeTimers();
+    const { ads, emit } = setup();
+    await ads.preload('rewarded');
+    let result: string | undefined;
+    void ads.showRewarded().then((r) => (result = r));
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(result).toBeUndefined();
+    emit('onRewardedVideoAdReward');
+    emit('onRewardedVideoAdDismissed');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(result).toBe('earned');
+  });
+});
+
+describe('AdMobProvider: início que falha tenta de novo', () => {
+  it('abriu sem rede (o SDK não iniciou): depois de um tempo tenta de novo e passa a ter anúncio', async () => {
+    let online = false;
+    const fake = fakeBridge();
+    const flaky: AdMobBridge = { ...fake.bridge, initialize: async (o) => (online ? fake.bridge.initialize(o) : Promise.reject(new Error('offline'))) };
+    let now = 1_000_000;
+    const ads = new AdMobProvider({ bridge: flaky, units: UNITS, now: () => now });
+    await ads.preload('interstitial');
+    expect(ads.isReady('interstitial')).toBe(false);
+    online = true;
+    now += 5_000;
+    await ads.preload('interstitial');
+    expect(fake.of('initialize')).toHaveLength(0);
+    now += 31_000;
+    await ads.preload('interstitial');
+    expect(fake.of('initialize')).toHaveLength(1);
+    expect(ads.isReady('interstitial')).toBe(true);
+  });
+  it('UMP que não liberou na abertura: tenta de novo e, liberado, pede anúncio', async () => {
+    let info: UmpConsentInfo | null = null;
+    const ump: UmpBridge = {
+      requestConsentInfoUpdate: async () => info ?? Promise.reject(new Error('offline')),
+      loadAndShowConsentFormIfRequired: async () => info ?? Promise.reject(new Error('offline')),
+      showPrivacyOptionsForm: async () => info ?? Promise.reject(new Error('offline')),
+    };
+    const fake = fakeBridge();
+    let now = 1_000_000;
+    const ads = new AdMobProvider({ bridge: fake.bridge, units: UNITS, now: () => now, consent: new UmpConsentProvider(ump) });
+    await ads.preload('rewarded');
+    expect(fake.names()).toEqual([]);
+    info = { consentStatus: 'notRequired', canRequestAds: true, privacyOptionsRequirementStatus: 'notRequired', purposeConsents: [], googleVendorConsent: false };
+    now += 31_000;
+    await ads.preload('rewarded');
+    expect(fake.names()).toEqual(['initialize', 'prepareRewardVideoAd']);
+  });
 });
 
 function bannerSlot(rect: Partial<DOMRect> = {}): HTMLElement {
@@ -347,6 +441,61 @@ describe('AdMobProvider: banner ancorado no espaço do jogo', () => {
     }
   });
 
+  it('o jogador sai da tela com o banner ainda carregando: nada fica para trás', async () => {
+    vi.useFakeTimers();
+    const fake = fakeBridge();
+    let loadBanner: () => void = () => {};
+    const slow: AdMobBridge = { ...fake.bridge, showBanner: async (o) => void (fake.calls.push({ method: 'showBanner', options: o as never }), (loadBanner = () => fake.emit('bannerAdLoaded'))) };
+    const ads = new AdMobProvider({ bridge: slow, units: UNITS });
+    const shown = ads.showBanner('home', bannerSlot());
+    await vi.advanceTimersByTimeAsync(10);
+    ads.hideBanner('home');
+    loadBanner();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await shown).toBe(false);
+    expect(fake.of('removeBanner')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fake.of('hideBanner')).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('dois pedidos seguidos (o efeito do React roda duas vezes): só o último fica, com um vigia só', async () => {
+    vi.useFakeTimers();
+    const { ads, of } = setup();
+    const slotA = bannerSlot();
+    const slotB = bannerSlot({ top: 500 });
+    const first = ads.showBanner('home', slotA);
+    const second = ads.showBanner('home', slotB);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(of('showBanner').at(-1)?.options?.margin).toBe(500);
+    ads.hideBanner('home');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('trocar de tela (fim para início): o banner antigo sai antes de o novo ser pedido', async () => {
+    const { ads, names } = setup();
+    expect(await ads.showBanner('end', bannerSlot())).toBe(true);
+    ads.hideBanner('end');
+    expect(await ads.showBanner('home', bannerSlot({ top: 300 }))).toBe(true);
+    expect(names().filter((n) => n.endsWith('Banner'))).toEqual(['showBanner', 'removeBanner', 'showBanner']);
+    ads.hideBanner('home');
+  });
+
+  it('a renovação do banner falhou depois de carregado: para de vigiar o espaço', async () => {
+    vi.useFakeTimers();
+    const { ads, emit, of } = setup();
+    const shown = ads.showBanner('home', bannerSlot());
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await shown).toBe(true);
+    emit('bannerAdFailedToLoad');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(of('removeBanner')).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('a rede não entregou o banner: devolve false e tira o que sobrou', async () => {
     const { ads, of } = setup({}, { resumeBanner: true });
     expect(await ads.showBanner('home', bannerSlot())).toBe(false);
@@ -404,6 +553,28 @@ describe('app open: o provider carrega e mostra; a regra é do AdsController', (
     expect(await payer.ctl.appOpenOnReturn(5 * HOUR)).toBe(false);
     expect(payer.decisions).toEqual(['app_open:blocked:payer']);
     expect(payer.names()).toEqual([]);
+  });
+
+  it('volta curta de quem pagou ou está no primeiro dia também não registra nada', async () => {
+    const payer = game({ removeAds: true });
+    expect(await payer.ctl.appOpenOnReturn(30)).toBe(false);
+    expect(await payer.ctl.appOpenOnReturn(null)).toBe(false);
+    expect(payer.decisions).toEqual([]);
+  });
+
+  it('com um intersticial na tela, a volta não abre app open por cima', async () => {
+    const { ads, ctl, decisions, of, emit } = game({ gamesPlayed: 10, lastGameSec: 120 });
+    await ads.preload('interstitial');
+    await ads.appOpen.preload();
+    const interstitial = ctl.betweenGames();
+    await flush();
+    expect(ctl.adShowing).toBe(true);
+    expect(await ctl.appOpenOnReturn(5 * HOUR)).toBe(false);
+    expect(of('showAppOpen')).toHaveLength(0);
+    emit('interstitialAdDismissed');
+    expect(await interstitial).toBe(true);
+    expect(decisions).toEqual(['interstitial:shown']);
+    expect(ctl.snapshot.appOpensToday).toBe(0);
   });
 
   it('fornecedor sem app open (web): nada acontece', async () => {

@@ -84,7 +84,10 @@ export interface AdMobOptions {
   test?: boolean;
   /** Padrão: UNKNOWN_AGE_AD_POLICY (idade desconhecida). */
   policy?: AdPolicy;
-  /** UMP. Sem ele, ou enquanto ele não liberar (`canRequestAds`), nenhum anúncio é pedido. */
+  /**
+   * UMP. Enquanto ele não liberar (`canRequestAds`), nenhum anúncio é pedido. Sem `consent` os pedidos saem sem
+   * UMP (sempre não personalizados): no app use `adMobFromEnv`, que sempre o inclui.
+   */
   consent?: ConsentProvider & { canRequestAds?(): boolean };
   /** O jogo silencia o som enquanto um anúncio de tela cheia passa. */
   onPause?: () => void;
@@ -116,9 +119,8 @@ const EVENTS = {
   bannerFailed: 'bannerAdFailedToLoad',
 } as const;
 
-/** Tempo que um anúncio de tela cheia tem para aparecer depois do pedido, e o teto de um anúncio na tela. */
+/** Tempo que um anúncio de tela cheia tem para aparecer depois do pedido. */
 const SHOW_START_MS = 8000;
-const SHOW_MAX_MS = 10 * 60_000;
 const BANNER_SYNC_MS = 300;
 
 interface Slot {
@@ -149,12 +151,18 @@ export class AdMobProvider implements AdProvider {
   private readonly retryMs: number;
   private readonly maxAgeMs: number;
   private starting: Promise<void> | null = null;
+  private startFailedAt: number | null = null;
+  private listening = false;
   private active = false;
   private policy: AdPolicy;
   private readonly slots: Record<FullscreenFormat | 'appOpen', Slot> = { interstitial: emptySlot(), rewarded: emptySlot(), appOpen: emptySlot() };
   private readonly listeners = new Map<string, Set<(data?: unknown) => void>>();
   private showing = false;
   private banner: { placement: BannerPlacement; slot: HTMLElement; margin: number; visible: boolean; timer: ReturnType<typeof setInterval>; stop: () => void } | null = null;
+  /** O pedido de banner da vez (carregando ou na tela). Trocar ou esconder muda este objeto. */
+  private bannerJob: { placement: BannerPlacement } | null = null;
+  /** Resolve quando o plugin terminou de tirar o banner anterior. */
+  private bannerGone: Promise<void> = Promise.resolve();
 
   constructor(private readonly opts: AdMobOptions) {
     this.bridge = opts.bridge;
@@ -175,7 +183,15 @@ export class AdMobProvider implements AdProvider {
 
   /** UMP primeiro; só depois o SDK de anúncio. Nunca rejeita: qualquer falha deixa o jogo sem anúncio. */
   init(policy: AdPolicy = this.opts.policy ?? UNKNOWN_AGE_AD_POLICY): Promise<void> {
-    this.starting ??= this.start(policy);
+    // Não deu (sem rede na abertura, UMP ou SDK fora do ar): tenta de novo passado `retryMs`, em vez de o jogo
+    // ficar sem anúncio até o app ser fechado.
+    if (this.starting && this.startFailedAt !== null && this.now() - this.startFailedAt >= this.retryMs) {
+      this.starting = null;
+      this.startFailedAt = null;
+    }
+    this.starting ??= this.start(policy).then(() => {
+      if (!this.active) this.startFailedAt = this.now();
+    });
     return this.starting;
   }
 
@@ -203,10 +219,13 @@ export class AdMobProvider implements AdProvider {
         }),
         this.loadTimeoutMs,
       );
-      for (const event of Object.values(EVENTS)) {
-        await this.bridge.addListener(event, (data) => {
-          for (const l of [...(this.listeners.get(event) ?? [])]) l(data);
-        });
+      if (!this.listening) {
+        for (const event of Object.values(EVENTS)) {
+          await this.bridge.addListener(event, (data) => {
+            for (const l of [...(this.listeners.get(event) ?? [])]) l(data);
+          });
+        }
+        this.listening = true;
       }
       this.active = true;
     } catch {
@@ -288,18 +307,19 @@ export class AdMobProvider implements AdProvider {
         if (done) return;
         done = true;
         clearTimeout(startTimer);
-        clearTimeout(maxTimer);
         for (const off of offs) off();
         this.showing = false;
         if (started) this.opts.onResume?.();
         resolve(finish(shown));
       };
+      // O prazo é só para o anúncio começar. Anúncio que começou nunca estoura: o jogador pode sair do app no meio
+      // e voltar muito depois, e o fim (com ou sem prêmio) ainda tem de valer.
       const startTimer = setTimeout(() => !started && end(false), SHOW_START_MS);
-      const maxTimer = setTimeout(() => end(started), SHOW_MAX_MS);
       offs.push(
         this.once(events.showed, () => {
           if (started || done) return;
           started = true;
+          clearTimeout(startTimer);
           this.opts.onPause?.();
         }),
       );
@@ -310,7 +330,9 @@ export class AdMobProvider implements AdProvider {
         .then(
           // App open: o plugin só responde quando o anúncio fecha. Intersticial e premiado respondem antes; valem os eventos.
           () => !events.closed && end(true),
-          () => end(false),
+          // O plugin rejeita o premiado fechado antes do fim, e só depois avisa que fechou: se o anúncio chegou a
+          // aparecer, foi mostrado (o prêmio é outra conta); se nem apareceu, não houve anúncio.
+          () => end(started),
         );
     });
   }
@@ -329,7 +351,8 @@ export class AdMobProvider implements AdProvider {
     return this.fullscreen<RewardedOutcome>(
       'rewarded',
       { showed: EVENTS.rewardedShowed, closed: EVENTS.rewardedDismissed, failed: EVENTS.rewardedFailed },
-      // O plugin só responde a esta chamada quando o prêmio sai; quem fecha antes nunca recebe resposta. Valem os eventos.
+      // O plugin responde a esta chamada quando o prêmio sai (antes de o vídeo fechar) e a rejeita se o jogador fecha
+      // antes do fim. A resposta boa não encerra nada: quem encerra é o evento de fechar.
       () => new Promise<never>((_, reject) => void Promise.resolve(this.bridge.showRewardVideoAd()).catch(reject)),
       (shown) => {
         off();
@@ -373,11 +396,21 @@ export class AdMobProvider implements AdProvider {
     const adId = this.units.banner;
     const w = this.opts.win ?? (typeof window === 'undefined' ? undefined : (window as unknown as BannerWindow));
     if (!adId || !slot || !w) return false;
+    // Este pedido passa a ser o dono do banner: o anterior (carregando ou na tela) sai. Se o jogo esconder o banner
+    // ou pedir outro enquanto este carrega, `bannerJob` muda e este desiste sem deixar nada para trás.
+    const job = { placement };
+    this.dropBanner();
+    this.bannerJob = job;
+    const mine = () => this.bannerJob === job;
     await this.init();
-    if (!this.canRequest()) return false;
-    this.hideBanner(this.banner?.placement ?? placement);
-    const margin = this.bannerMargin(w, slot);
-    if (margin === null) return false;
+    // O plugin precisa terminar de tirar o banner anterior antes de receber o próximo.
+    await this.bannerGone;
+    if (!mine()) return false;
+    const margin = this.canRequest() ? this.bannerMargin(w, slot) : null;
+    if (margin === null) {
+      this.bannerJob = null;
+      return false;
+    }
     const loaded = new Promise<boolean>((resolve) => {
       const offs = [this.once(EVENTS.bannerLoaded, () => done(true)), this.once(EVENTS.bannerFailed, () => done(false))];
       const timer = setTimeout(() => done(false), this.loadTimeoutMs);
@@ -387,13 +420,17 @@ export class AdMobProvider implements AdProvider {
         resolve(ok);
       };
     });
+    let ok = false;
     try {
       await this.bridge.showBanner({ adId, npa: this.npa(), adSize: 'BANNER', position: 'TOP_CENTER', margin });
+      ok = await loaded;
     } catch {
-      return false;
+      ok = false;
     }
-    if (!(await loaded)) {
-      void Promise.resolve(this.bridge.removeBanner()).catch(() => {});
+    // Escondido ou trocado durante o carregamento: quem mudou `bannerJob` já mandou tirar o banner nativo.
+    if (!mine()) return false;
+    if (!ok) {
+      this.dropBanner();
       return false;
     }
     // O banner nativo fica parado na tela: só pode estar visível enquanto o espaço do jogo está exatamente embaixo dele.
@@ -405,6 +442,8 @@ export class AdMobProvider implements AdProvider {
       b.visible = fits;
       void Promise.resolve(fits ? this.bridge.resumeBanner() : this.bridge.hideBanner()).catch(() => {});
     };
+    // Falha depois de carregado (uma renovação que a rede não entregou): o plugin já destruiu a view; aqui só se limpa.
+    const offFailed = this.once(EVENTS.bannerFailed, () => mine() && this.dropBanner());
     w.addEventListener('scroll', sync, true);
     w.addEventListener('resize', sync);
     this.banner = {
@@ -414,6 +453,7 @@ export class AdMobProvider implements AdProvider {
       visible: true,
       timer: setInterval(sync, BANNER_SYNC_MS),
       stop: () => {
+        offFailed();
         w.removeEventListener('scroll', sync, true);
         w.removeEventListener('resize', sync);
       },
@@ -423,12 +463,29 @@ export class AdMobProvider implements AdProvider {
   }
 
   hideBanner(placement: BannerPlacement): void {
+    if (this.bannerJob?.placement === placement) this.dropBanner();
+  }
+
+  /** Tira o banner da vez, esteja ele na tela ou ainda carregando, e para de vigiar o espaço. */
+  private dropBanner(): void {
     const b = this.banner;
-    if (!b || b.placement !== placement) return;
-    clearInterval(b.timer);
-    b.stop();
-    this.banner = null;
-    void Promise.resolve(this.bridge.removeBanner()).catch(() => {});
+    if (b) {
+      clearInterval(b.timer);
+      b.stop();
+      this.banner = null;
+    }
+    if (!this.bannerJob) return;
+    this.bannerJob = null;
+    let removed: Promise<unknown>;
+    try {
+      removed = Promise.resolve(this.bridge.removeBanner());
+    } catch {
+      removed = Promise.resolve();
+    }
+    this.bannerGone = removed.then(
+      () => {},
+      () => {},
+    );
   }
 }
 

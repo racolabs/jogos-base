@@ -283,6 +283,53 @@ describe('AppSession', () => {
   });
 });
 
+describe('AppSession: anúncio de abertura', () => {
+  /** Fornecedor com app open sempre pronto, que conta quantas vezes mostrou. */
+  class WithAppOpen extends FakeAdProvider {
+    shows = 0;
+    readonly appOpen = { isReady: () => true, preload: async () => {}, show: async () => (this.shows++, true) };
+  }
+  function open(state: Partial<PlayerAdState>) {
+    let now = START;
+    const provider = new WithAppOpen();
+    const metrics = new Metrics({ game: 'dobra', pid: 'pid-123456789012345', lang: 'pt', sink: { send: () => true }, now: () => now });
+    const ads = new AdsController(provider, AD_DEFAULTS, { ...newPlayerAdState(T0), day: dayKey(START), ...state }, { now: () => now });
+    const lifecycle = new FakeLifecycle();
+    const session = new AppSession({ ads, metrics, lifecycle, now: () => now, info: { platform: 'android' } });
+    return { session, provider, ads, lifecycle, tick: (ms: number) => (now += ms) };
+  }
+
+  it('abrir o app depois de mais de 4 horas fora mostra o anúncio de abertura, uma vez', async () => {
+    const { session, provider, ads } = open({ lastBackgroundAt: START - 5 * 60 * MIN });
+    session.start();
+    await tickMicrotasks();
+    expect(provider.shows).toBe(1);
+    expect(ads.snapshot.appOpensToday).toBe(1);
+  });
+
+  it('voltar ao app: curta não mostra; longa mostra; a segunda longa do dia não', async () => {
+    const { session, provider, lifecycle, tick } = open({});
+    session.start();
+    await tickMicrotasks();
+    expect(provider.shows).toBe(0);
+    lifecycle.emit(false);
+    tick(10 * MIN);
+    lifecycle.emit(true);
+    await tickMicrotasks();
+    expect(provider.shows).toBe(0);
+    lifecycle.emit(false);
+    tick(5 * 60 * MIN);
+    lifecycle.emit(true);
+    await tickMicrotasks();
+    expect(provider.shows).toBe(1);
+    lifecycle.emit(false);
+    tick(5 * 60 * MIN);
+    lifecycle.emit(true);
+    await tickMicrotasks();
+    expect(provider.shows).toBe(1);
+  });
+});
+
 describe('AnalisaSink: plataforma e versão do app', () => {
   const batch: MetricsEvent[] = [{ v: 1, id: 'e1', game: 'dobra', type: 'game_end', at: 1, pid: 'p', sid: 's', lang: 'pt', groups: {}, data: {} }];
   const page = () => ({ path: '/pt/', url: 'https://localhost/pt/', referrer: '', search: '' });

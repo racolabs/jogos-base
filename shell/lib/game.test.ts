@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../../src/ui/games.tsx';
-import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, adMobBuild, apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
+import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, adMobBuild, apkName, capacitorConfig, realAdMobIds, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
 const row = (patch: Record<string, unknown> = {}) => ({
@@ -97,6 +97,11 @@ describe('ids de anúncio do build', () => {
     const build = adMobBuild('release', real);
     expect(build.appId).toBe(real.ADMOB_APP_ID);
     expect(build.webEnv).toEqual({ VITE_ADS_TEST: '', VITE_ADMOB_BANNER: real.VITE_ADMOB_BANNER, VITE_ADMOB_INTERSTITIAL: real.VITE_ADMOB_INTERSTITIAL, VITE_ADMOB_REWARDED: real.VITE_ADMOB_REWARDED, VITE_ADMOB_APP_OPEN: real.VITE_ADMOB_APP_OPEN });
+  });
+  it('acha id real de AdMob num pacote (para o debug recusar) e ignora os de teste do Google', () => {
+    const bundle = `x="ca-app-pub-3940256099942544/1033173712";y="${real.VITE_ADMOB_REWARDED}";z="${real.VITE_ADMOB_REWARDED}";w="${real.ADMOB_APP_ID}"`;
+    expect(realAdMobIds(bundle)).toEqual([real.VITE_ADMOB_REWARDED, real.ADMOB_APP_ID]);
+    expect(realAdMobIds('ca-app-pub-3940256099942544~3347511713 ca-pub-1234567890')).toEqual([]);
   });
   it('release sem id, com id malformado ou com id de teste falha, dizendo qual', () => {
     expect(() => adMobBuild('release', {})).toThrow(/ADMOB_APP_ID/);
