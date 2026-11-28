@@ -22,6 +22,8 @@
   "include": [
     "src",
     "scripts",
+    "shell/build.ts",
+    "shell/lib",
     "vitest.config.ts"
   ]
 }

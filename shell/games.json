@@ -1,0 +1,27 @@
+{
+  "_leia": "A tabela dos jogos da casca Capacitor. Trocar de jogo (node build.ts <id>) só lê esta tabela; o projeto nativo é o mesmo. repo é a pasta irmã do jogos-base com o jogo (React + Vite; pnpm build gera dist). appId é o applicationId no Android (e o bundle id no iOS, quando houver): não muda depois da primeira publicação. nome é o que aparece embaixo do ícone. cor e corEscura são o fundo do jogo nos temas claro e escuro (janela e abertura, antes de a página desenhar; os mesmos theme-color do index.html do jogo). icone é um PNG quadrado e sangrado (sem cantos transparentes) dentro do dist; corDoIcone é o fundo dele. orientacao: portrait ou any.",
+  "jogos": [
+    {
+      "id": "dobra",
+      "repo": "dobra",
+      "appId": "app.racolabs.dobra",
+      "nome": "Dobra",
+      "cor": "#ECEEF6",
+      "corEscura": "#121320",
+      "icone": "icon-maskable-512.png",
+      "corDoIcone": "#1B1B3A",
+      "orientacao": "portrait"
+    },
+    {
+      "id": "paciencia",
+      "repo": "paciencia",
+      "appId": "app.racolabs.paciencia",
+      "nome": "Paciência",
+      "cor": "#1E5A4C",
+      "corEscura": "#0F2F28",
+      "icone": "icon-512.png",
+      "corDoIcone": "#1E5A4C",
+      "orientacao": "portrait"
+    }
+  ]
+}

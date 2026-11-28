@@ -1,0 +1,5 @@
+node_modules/
+
+# Gerados por build.ts para o jogo da vez
+www/
+capacitor.config.json

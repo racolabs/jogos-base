@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone do jogo (PNG quadrado, sangrado, gerado em app/src/game/res/drawable-nodpi) com folga para a máscara do Android. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/rl_icon"
+    android:inset="8%" />
