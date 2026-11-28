@@ -5,6 +5,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { portalBlocks } from '../ads/portal.ts';
 import { appLinkProps } from './applink.ts';
+import { browserEnv, isAndroidShell, type InstallEnv } from './install.tsx';
 
 type Lang = 'pt' | 'en';
 
@@ -14,11 +15,17 @@ export interface GameInfo {
   name: { pt: string; en: string };
   /** ID do produto na Microsoft Store (usado na casca Windows). */
   storeId: string;
+  /**
+   * Pacote do app na Google Play (o `appId` de `shell/games.json`). Só para jogo que tem ficha na Play, ou que
+   * vai para lá na mesma leva: na casca Android o link abre a ficha, e o jogo sem `playId` some da lista
+   * (nunca cai no site em silêncio).
+   */
+  playId?: string;
 }
 
 export const GAMES: readonly GameInfo[] = [
-  { id: 'dobra', url: 'https://dobra.racolabs.app', name: { pt: 'Dobra', en: 'Dobra' }, storeId: '9P0D5TJNKXKR' },
-  { id: 'paciencia', url: 'https://paciencia.racolabs.app', name: { pt: 'Paciência', en: 'Solitaire' }, storeId: '9MV5FVBHZ79Z' },
+  { id: 'dobra', url: 'https://dobra.racolabs.app', name: { pt: 'Dobra', en: 'Dobra' }, storeId: '9P0D5TJNKXKR', playId: 'app.racolabs.dobra' },
+  { id: 'paciencia', url: 'https://paciencia.racolabs.app', name: { pt: 'Paciência', en: 'Solitaire' }, storeId: '9MV5FVBHZ79Z', playId: 'app.racolabs.paciencia' },
   { id: 'sudoku', url: 'https://sudoku.racolabs.app', name: { pt: 'Sudoku', en: 'Sudoku' }, storeId: '9NZ0HS8MVCMR' },
   { id: 'mahjong', url: 'https://mahjong.racolabs.app', name: { pt: 'Mahjong', en: 'Mahjong' }, storeId: '9NZ2RT13G29P' },
 ];
@@ -73,16 +80,19 @@ function Art({ id }: { id: string }): ReactNode {
 const TEXT = { pt: { title: 'Mais jogos da RacoLabs' }, en: { title: 'More RacoLabs games' } } as const;
 
 /** Faixa compacta com os outros jogos. Abre fora do app instalado (ver appLinkProps). */
-export function MoreGames({ lang, current, onOpen }: { lang: Lang; current: string; onOpen?: (id: string) => void }) {
+export function MoreGames({ lang, current, onOpen, env = browserEnv() }: { lang: Lang; current: string; onOpen?: (id: string) => void; env?: InstallEnv }) {
   // Portais (CrazyGames) não aceitam divulgação de outros jogos: a faixa some sem o jogo mudar.
   if (portalBlocks('crossPromo')) return null;
-  const others = GAMES.filter((g) => g.id !== current);
+  // No app Android o link vai para a ficha na Play: jogo que ainda não tem ficha não aparece.
+  const inPlay = isAndroidShell(env);
+  const others = GAMES.filter((g) => g.id !== current && (!inPlay || g.playId));
+  if (others.length === 0) return null;
   return (
     <nav className="rl-more" aria-label={TEXT[lang].title}>
       <span className="rl-more__title">{TEXT[lang].title}</span>
       <span className="rl-more__list">
         {others.map((g) => (
-          <a key={g.id} className="rl-more__game" {...appLinkProps(`${g.url}/${lang}/`, { onOpen: () => onOpen?.(g.id) })}>
+          <a key={g.id} className="rl-more__game" {...appLinkProps(`${g.url}/${lang}/`, { onOpen: () => onOpen?.(g.id), env })}>
             <span aria-hidden="true" style={{ display: 'contents' }}>
               <Art id={g.id} />
             </span>

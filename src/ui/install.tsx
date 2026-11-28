@@ -44,6 +44,11 @@ export function isWindowsShell(env: InstallEnv): boolean {
   return /\bRacoLabsWindows\//.test(env.userAgent);
 }
 
+/** Casca Android (Capacitor, `shell/`): ela acrescenta ` RacoLabsAndroid/1` ao user agent. */
+export function isAndroidShell(env: InstallEnv): boolean {
+  return /\bRacoLabsAndroid\//.test(env.userAgent);
+}
+
 /** Estado inicial, antes de o navegador mandar (ou não) o pedido de instalação. */
 export function initialInstallState(env: InstallEnv): InstallState {
   // Portais não aceitam instalar o app: nenhum cartão, passo a passo ou linha de configuração depende deste estado.

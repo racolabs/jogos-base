@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { GAMES } from '../../src/ui/games.tsx';
 import { apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
@@ -22,6 +23,9 @@ describe('games.json', () => {
     expect(games.map((g) => g.id)).toEqual(expect.arrayContaining(['dobra', 'paciencia']));
     expect(findGame(games, 'dobra').appId).toBe('app.racolabs.dobra');
     expect(findGame(games, 'paciencia')).toMatchObject({ appId: 'app.racolabs.paciencia', nome: 'Paciência' });
+  });
+  it('o pacote de cada jogo é o mesmo que o catálogo da base usa para o link da Google Play', () => {
+    for (const game of parseGames(table())) expect(GAMES.find((g) => g.id === game.id)?.playId, game.id).toBe(game.appId);
   });
   it('jogo fora da tabela diz quais existem', () => {
     expect(() => findGame(parseGames(table()), 'xadrez')).toThrow(/fora da tabela.*dobra/);
