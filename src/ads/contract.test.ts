@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as api from './index.ts';
 import {
+  AdMobProvider,
   AdSenseProvider,
   AdsController,
   AD_DEFAULTS,
@@ -30,6 +31,7 @@ import {
   NoCmpConsentProvider,
   newPlayerAdState,
   type AdBreakConfig,
+  type AdMobBridge,
   type AdPolicy,
   type AdProvider,
   type ConsentProvider,
@@ -316,6 +318,83 @@ function crazyGamesHarness(Cls: new (o: ConstructorParameters<typeof CrazyGamesP
   };
 }
 
+/**
+ * AdMob (app): observa o que chega ao plugin do Capacitor. Cada pedido de anúncio (carregar intersticial, premiado e
+ * app open, mostrar banner) leva `npa`; sem `npa: true` a rede entende "pode personalizar". O `type` de cada payload é
+ * o nome do método do plugin, posto aqui pelo harness.
+ */
+function adMobHarness(Cls: new (o: ConstructorParameters<typeof AdMobProvider>[0]) => AdProvider = AdMobProvider): Harness {
+  return {
+    network: true,
+    interstitialType: 'prepareInterstitial',
+    async run(s, o = {}) {
+      resetPage();
+      const requests: AdRequest[] = [];
+      const payloads: unknown[] = [];
+      const listeners = new Map<string, ((data?: unknown) => void)[]>();
+      const emit = (event: string, data?: unknown) => {
+        for (const l of [...(listeners.get(event) ?? [])]) l(data);
+      };
+      const ask =
+        (type: string, kind: RequestKind | null) =>
+        async (options?: unknown, ...extra: unknown[]): Promise<void> => {
+          const data = (typeof options === 'object' && options !== null ? options : {}) as Record<string, unknown>;
+          payloads.push({ type, ...data, ...(extra.length > 0 ? { extra } : {}) });
+          if (kind) requests.push({ kind, personalized: data.npa !== true || extra.length > 0 });
+          if (type === 'showBanner') queueMicrotask(() => emit('bannerAdLoaded'));
+        };
+      const bridge: AdMobBridge = {
+        initialize: ask('initialize', null),
+        prepareInterstitial: ask('prepareInterstitial', 'interstitial'),
+        showInterstitial: async () => emit('interstitialAdShowed'),
+        prepareRewardVideoAd: ask('prepareRewardVideoAd', 'rewarded'),
+        showRewardVideoAd: () => {
+          emit('onRewardedVideoAdShowed');
+          return new Promise<never>(() => {});
+        },
+        // App open não é um dos três formatos do roteiro: entra como "config", mas com a mesma exigência de npa.
+        loadAppOpen: ask('loadAppOpen', 'config'),
+        showAppOpen: async () => emit('appOpenAdOpened'),
+        showBanner: ask('showBanner', 'banner'),
+        hideBanner: async () => {},
+        resumeBanner: async () => {},
+        removeBanner: async () => {},
+        addListener: (event, listener) => {
+          listeners.set(event, [...(listeners.get(event) ?? []), listener]);
+          return { remove: () => {} };
+        },
+      };
+      // O jsdom não desenha: o espaço do banner precisa de um tamanho para o provider aceitar pôr o anúncio nele.
+      const realRect = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = () => ({ x: 20, y: 100, left: 20, top: 100, right: 340, bottom: 166, width: 320, height: 66, toJSON: () => ({}) });
+      try {
+        const units = { banner: 'ca-app-pub-1111111111111111/2000000001', interstitial: 'ca-app-pub-1111111111111111/2000000002', rewarded: 'ca-app-pub-1111111111111111/2000000003', appOpen: 'ca-app-pub-1111111111111111/2000000004' };
+        const ads = (o.wrap ?? ((a) => a))(new Cls({ bridge, units, consent: s.consent, win: window as never }));
+        await ads.init(s.policy);
+        await tick();
+        s.beforeShow?.();
+        // Só vale o que sai depois da mudança: pedidos feitos enquanto o consentimento ainda valia não contam.
+        if (s.beforeShow) requests.length = 0;
+        // O jogo pede os anúncios com antecedência (o AdsController só mostra o que está pronto).
+        await ads.preload('interstitial');
+        await ads.preload('rewarded');
+        await (o.drive ?? exercise)(ads, {
+          interstitial: () => emit('interstitialAdDismissed'),
+          rewarded: () => {
+            emit('onRewardedVideoAdReward');
+            emit('onRewardedVideoAdDismissed');
+          },
+        });
+        await ads.appOpen?.preload();
+        ads.hideBanner('home');
+      } finally {
+        HTMLElement.prototype.getBoundingClientRect = realRect;
+      }
+      return { requests, outbound: outboundFromPage(payloads) };
+    },
+  };
+}
+
 /** Implementações sem rede (nada a personalizar): provamos que continuam sem rede. */
 function offlineHarness(make: () => AdProvider): Harness {
   return {
@@ -342,6 +421,7 @@ function offlineHarness(make: () => AdProvider): Harness {
 const HARNESSES: Record<string, Harness> = {
   AdSenseProvider: adsenseHarness(),
   CrazyGamesProvider: crazyGamesHarness(),
+  AdMobProvider: adMobHarness(),
   NoAdsProvider: offlineHarness(() => new NoAdsProvider()),
   FakeAdProvider: offlineHarness(() => new FakeAdProvider()),
 };
@@ -408,7 +488,21 @@ const playerStateKeys = (): string[] => Object.keys(newPlayerAdState(0));
  * Chaves que a rede pode receber hoje. Chave nova ali: se for dado do jogador/segmentação, é violação do contrato;
  * se for técnica (formato, som, callback), basta acrescentar aqui com uma linha explicando.
  */
-const ALLOWED_PAYLOAD_KEYS = new Set(['type', 'name', 'beforeAd', 'afterAd', 'beforeReward', 'adDismissed', 'adViewed', 'adBreakDone', 'preloadAdBreaks', 'sound', 'onReady']);
+const ALLOWED_PAYLOAD_KEYS = new Set([
+  ...['type', 'name', 'beforeAd', 'afterAd', 'beforeReward', 'adDismissed', 'adViewed', 'adBreakDone', 'preloadAdBreaks', 'sound', 'onReady'],
+  // AdMob (plugin do Capacitor): o bloco de anúncio e a marca de não personalizado de cada pedido;
+  'adId',
+  'npa',
+  // o banner nativo: tamanho fixo e onde ele fica na tela (por cima do espaço que o jogo reserva);
+  'adSize',
+  'position',
+  'margin',
+  // e o início do SDK: anúncio de teste, público infantil, menor de idade e classificação livre.
+  'initializeForTesting',
+  'tagForChildDirectedTreatment',
+  'tagForUnderAgeOfConsent',
+  'maxAdContentRating',
+]);
 const ALLOWED_ATTRIBUTES: Record<string, Set<string>> = {
   script: new Set(['src', 'async', 'crossorigin', 'data-adbreak-test', 'data-ad-frequency-hint']),
   ins: new Set(['class', 'style', 'data-ad-client', 'data-ad-slot', 'data-ad-format', 'data-full-width-responsive', 'data-adtest']),
@@ -563,8 +657,8 @@ afterEach(resetPage);
 
 describe('contrato de anúncio: descoberta', () => {
   it('acha as implementações exportadas (não ficou cego)', () => {
-    expect(discoverFromExports(api as Record<string, unknown>)).toEqual(expect.arrayContaining(['AdSenseProvider', 'CrazyGamesProvider', 'NoAdsProvider', 'FakeAdProvider']));
-    expect(declaredInSources(readAdSources(ADS_DIR)).classes).toEqual(expect.arrayContaining(['AdSenseProvider', 'CrazyGamesProvider', 'NoAdsProvider', 'FakeAdProvider']));
+    expect(discoverFromExports(api as Record<string, unknown>)).toEqual(expect.arrayContaining(['AdSenseProvider', 'CrazyGamesProvider', 'AdMobProvider', 'NoAdsProvider', 'FakeAdProvider']));
+    expect(declaredInSources(readAdSources(ADS_DIR)).classes).toEqual(expect.arrayContaining(['AdSenseProvider', 'CrazyGamesProvider', 'AdMobProvider', 'NoAdsProvider', 'FakeAdProvider']));
   });
 
   it('todo provider (exportado, declarado nos fontes ou fábrica) tem harness e está no índice', () => {

@@ -31,6 +31,8 @@ export type AdConfig = {
   /** App open: só na volta depois deste tempo em segundo plano. */
   appOpenAwaySec: number;
   appOpenPerDay: number;
+  /** App open: quanto esperar o anúncio carregar na volta. Passou disso, o jogador segue sem ele. */
+  appOpenWaitSec: number;
 };
 
 /** Valores iniciais do documento: conservadores, só sobem quando um teste A/B mostrar que a retenção não cai. */
@@ -50,6 +52,7 @@ export const AD_DEFAULTS: AdConfig = {
   quitAwaySec: 120,
   appOpenAwaySec: 4 * 60 * 60,
   appOpenPerDay: 1,
+  appOpenWaitSec: 3,
 };
 
 /** Faixas aceitas da configuração remota. Um valor fora delas é ignorado e vale o padrão. */
@@ -68,6 +71,7 @@ export const AD_LIMITS: ConfigLimits<AdConfig> = {
   quitAwaySec: { min: 30, max: 3600 },
   appOpenAwaySec: { min: 30 * 60, max: 24 * 60 * 60 },
   appOpenPerDay: { min: 0, max: 3 },
+  appOpenWaitSec: { min: 0, max: 10 },
 };
 
 /** Tudo que as travas precisam saber do jogador. Vive só no aparelho. */

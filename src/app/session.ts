@@ -60,7 +60,9 @@ export class AppSession {
     if (!this.started) {
       this.started = true;
       this.active = true;
-      this.begin(this.ads.appForegrounded({ cold: true }), true);
+      const opened = this.ads.appForegrounded({ cold: true });
+      this.begin(opened, true);
+      void this.ads.appOpenOnReturn(opened.awaySec);
     }
     return this.lifecycle.subscribe((active) => (active ? this.foreground() : this.background()));
   }
@@ -105,6 +107,8 @@ export class AppSession {
     if (this.active) return;
     this.active = true;
     const r = this.ads.appForegrounded();
+    // Anúncio de abertura: só aparece se a regra deixa (1 por dia, depois de 4 horas fora) e o fornecedor tem um.
+    void this.ads.appOpenOnReturn(r.awaySec);
     if (r.newSession) {
       this.metrics.newSession();
       this.begin(r, false);
