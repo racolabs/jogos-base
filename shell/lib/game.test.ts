@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../../src/ui/games.tsx';
-import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, adMobBuild, apkName, capacitorConfig, realAdMobIds, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
+import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, SIGNING_VARS, adMobBuild, artifactName, capacitorConfig, certSha256, mergeEnv, missingAdMobUnits, realAdMobIds, signingFromEnv, withoutSigning, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
 const row = (patch: Record<string, unknown> = {}) => ({
@@ -74,8 +74,9 @@ describe('o que se gera de uma linha', () => {
     expect(props.split('\n').slice(1).join('\n')).toMatch(/^[\x20-\x7e\n]*$/);
     expect(gameProperties({ ...game, orientacao: 'any' }, { name: '0.1.0', code: 100 }, ADMOB_TEST_APP_ID)).toContain('orientation=unspecified');
   });
-  it('nome do APK leva pacote, versão e debug', () => {
-    expect(apkName(game, '0.1.0', 'debug')).toBe('app.racolabs.paciencia-0.1.0-debug.apk');
+  it('nome do arquivo leva pacote, versão e variante: APK no debug, AAB no release', () => {
+    expect(artifactName(game, '0.1.0', 'debug')).toBe('app.racolabs.paciencia-0.1.0-debug.apk');
+    expect(artifactName(game, '0.1.0', 'release')).toBe('app.racolabs.paciencia-0.1.0-release.aab');
   });
 });
 
@@ -111,6 +112,35 @@ describe('ids de anúncio do build', () => {
       expect(() => adMobBuild('release', { ...real, [key]: 'ca-pub-123' }), key).toThrow(new RegExp(key));
     }
     expect(() => adMobBuild('release', { ...real, VITE_ADMOB_REWARDED: 'ca-app-pub-3940256099942544/5224354917' })).toThrow(/teste/);
+  });
+});
+
+describe('release: ambiente e assinatura', () => {
+  const signing = { RL_KEYSTORE_FILE: 'C:/fora/upload.jks', RL_KEYSTORE_PASSWORD: 'segredo-1', RL_KEY_ALIAS: 'upload', RL_KEY_PASSWORD: 'segredo-2' };
+  it('o ambiente vence os arquivos, e entre arquivos vence o primeiro', () => {
+    const env = mergeEnv({ A: 'ambiente', VAZIA: '' }, { A: 'arquivo1', B: 'arquivo1', VAZIA: 'arquivo1' }, { B: 'arquivo2', C: 'arquivo2' });
+    expect(env).toEqual({ A: 'ambiente', B: 'arquivo1', C: 'arquivo2', VAZIA: 'arquivo1' });
+  });
+  it('a assinatura pede as quatro variáveis e devolve só a chave e o alias, nunca as senhas', () => {
+    expect(signingFromEnv(signing)).toEqual({ keystore: 'C:/fora/upload.jks', alias: 'upload' });
+    for (const key of SIGNING_VARS) {
+      expect(() => signingFromEnv({ ...signing, [key]: ' ' }), key).toThrow(new RegExp(key));
+    }
+  });
+  it('o build web do jogo não recebe as variáveis da assinatura', () => {
+    expect(withoutSigning({ ...signing, PATH: 'x', VITE_ADMOB_BANNER: 'y' })).toEqual({ PATH: 'x', VITE_ADMOB_BANNER: 'y' });
+  });
+  it('aponta o bloco real que não entrou no pacote', () => {
+    const webEnv = { VITE_ADMOB_BANNER: 'ca-app-pub-1111111111111111/2000000001', VITE_ADMOB_INTERSTITIAL: 'ca-app-pub-1111111111111111/2000000002', VITE_ADMOB_REWARDED: 'ca-app-pub-1111111111111111/2000000003', VITE_ADMOB_APP_OPEN: 'ca-app-pub-1111111111111111/2000000004' };
+    const bundle = Object.values(webEnv).join(' ');
+    expect(missingAdMobUnits(bundle, webEnv)).toEqual([]);
+    expect(missingAdMobUnits(bundle.replace(webEnv.VITE_ADMOB_REWARDED, ''), webEnv)).toEqual(['VITE_ADMOB_REWARDED']);
+    expect(missingAdMobUnits(bundle, { ...webEnv, VITE_ADMOB_APP_OPEN: '' })).toEqual(['VITE_ADMOB_APP_OPEN']);
+  });
+  it('lê o SHA-256 do certificado na saída do keytool', () => {
+    const sha = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase()).join(':');
+    expect(certSha256(['Certificate fingerprints:', '\t SHA1: 00:11', `\t SHA256: ${sha}`, 'Signature algorithm name: SHA384withRSA'].join('\n'))).toBe(sha);
+    expect(certSha256('Not a signed jar file')).toBeNull();
   });
 });
 

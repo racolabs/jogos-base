@@ -26,7 +26,37 @@ O que o `build.ts` faz, na ordem:
 
 Opções: `--skip-web-build` (usa o `dist` que já existe; só vale para `dist` gerado por este script), `--install`, `--device <serial>`, `--repo-dir <pasta>` (o repositório do jogo em outro lugar, por exemplo um worktree), `--games-dir <pasta>`, `--version-code <n>`.
 
-Só debug. O APK é assinado com a chave de debug da máquina. **Nada aqui assina para a loja, gera AAB nem envia nada.** A chave de release nunca entra no repositório (`*.jks`, `*.keystore` e `keystore.properties` estão no `.gitignore`).
+O APK de debug é assinado com a chave de debug da máquina.
+
+## Gerar o AAB de release
+
+```powershell
+cd shell
+node build.ts dobra --release
+```
+
+Sai em `artefatos\<jogo>\<appId>-<versão>-release.aab`, assinado com a chave de upload da Play e com os ids reais do AdMob. **Nada é enviado à loja**: o envio é manual, pela Play Console.
+
+A chave, as senhas e os ids reais nunca entram no repositório (`*.jks`, `*.keystore` e `keystore.properties` estão no `.gitignore`). Vêm do ambiente ou da pasta de release da máquina, `%USERPROFILE%\.racolabselease` (outra pasta: `RL_RELEASE_DIR`):
+
+| Arquivo | O que leva |
+| --- | --- |
+| `upload.jks` | a chave de upload (uma para todos os jogos). Usada quando `RL_KEYSTORE_FILE` não vem do ambiente |
+| `assinatura.env` | `RL_KEYSTORE_PASSWORD`, `RL_KEY_ALIAS`, `RL_KEY_PASSWORD` |
+| `<jogo>.env` | `ADMOB_APP_ID` e `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED`, `VITE_ADMOB_APP_OPEN` do jogo; opcionalmente `VITE_ANALISA_KEY` |
+
+O que já está no ambiente vence os arquivos: no CI, as mesmas variáveis entram como segredos (a chave em base64, gravada num arquivo temporário apontado por `RL_KEYSTORE_FILE`) e a pasta não existe.
+
+O que muda em relação ao debug:
+
+- O build web do jogo recebe os blocos reais e sai sem `VITE_ADS_TEST`; não recebe as variáveis da assinatura.
+- O script falha se o que vai para o pacote não levar os quatro blocos reais do jogo, ou levar id de AdMob de outro jogo (por exemplo, um `dist` antigo com `--skip-web-build`).
+- `gradlew clean bundleRelease assembleRelease`. O APK de release serve só para conferir, com o `aapt2`, pacote, versão, nome, App ID do AdMob no manifesto e que o pacote não é depurável; ele não é entregue.
+- O certificado do AAB é comparado com o da chave (SHA-256), e o script imprime a impressão digital. É a que a Play Console mostra como "certificado da chave de upload".
+- `--release` com `--install` é recusado: **anúncio real em aparelho de teste pode derrubar a conta do AdMob**. Teste no aparelho com o APK de debug.
+- Rodar `gradlew bundleRelease` à mão, sem a chave no ambiente, falha em vez de gerar um AAB sem assinatura.
+
+A chave de upload só prova à Play que o envio é seu; com a assinatura de apps da Play, quem assina o que o jogador instala é a chave que o Google guarda. Perder a de upload não perde o app (a Play Console troca a chave a pedido), mas guarde uma cópia de `upload.jks` e da senha fora desta máquina.
 
 ## Pré-requisitos
 
@@ -65,7 +95,7 @@ A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.
 ## Anúncios (AdMob)
 
 - **Debug sai sempre com os ids de teste do Google**: App ID `ca-app-pub-3940256099942544~3347511713` no manifesto e `VITE_ADS_TEST=1` no build do jogo, mesmo que os ids reais estejam no ambiente. Anúncio real em aparelho de teste pode derrubar a conta.
-- **Ids reais só por variável de ambiente, em release**: `ADMOB_APP_ID` (vai no manifesto) e `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED`, `VITE_ADMOB_APP_OPEN` (vão no build do jogo). A regra está em `adMobBuild` (`lib/game.ts`, testada): release sem id, com id malformado ou com id de teste falha. O `build.ts` ainda não gera release (depende da assinatura); nenhum id real mora no repositório.
+- **Ids reais só por variável de ambiente, em release**: `ADMOB_APP_ID` (vai no manifesto) e `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED`, `VITE_ADMOB_APP_OPEN` (vão no build do jogo). A regra está em `adMobBuild` (`lib/game.ts`, testada): release sem id, com id malformado ou com id de teste falha. Nenhum id real mora no repositório; o release os lê da pasta de release (veja "Gerar o AAB de release").
 - **Patch do plugin** (`patches/`): o app open do plugin 8.5.1 não aceitava a marca de não personalizado (`npa`). O patch a acrescenta; o `pnpm install` o aplica e o `build.ts` falha se ele faltar.
 - **Sem ID de publicidade**: o manifesto remove a permissão `com.google.android.gms.permission.AD_ID` (anúncio não personalizado e idade desconhecida).
 - Versões do SDK de anúncio fixas em `android/variables.gradle` (o plugin viria com faixas abertas).
@@ -90,4 +120,4 @@ Não há projeto iOS ainda. A tabela, o `build.ts` até o passo 4 e o código do
 
 ## Fora daqui
 
-Compra "Sem anúncios", assinatura de release, AAB e envio à Play.
+Compra "Sem anúncios", build de release no CI e envio à Play.

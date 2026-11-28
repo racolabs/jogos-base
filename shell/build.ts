@@ -1,5 +1,6 @@
 /**
- * Gera o APK de debug de um jogo na casca Capacitor: node build.ts <jogo> [opções]
+ * Gera o APK de debug, ou o AAB de release assinado, de um jogo na casca Capacitor:
+ * node build.ts <jogo> [--release] [opções]
  *
  * Passos: (1) lê a linha do jogo em games.json; (2) roda "pnpm install --frozen-lockfile" e "pnpm build" no
  * repositório irmão do jogo, sem AdSense; (3) copia o dist para www/ sem service worker nem arquivos de
@@ -7,15 +8,17 @@
  * (5) "cap sync android"; (6) "gradlew assembleDebug"; (7) confere a identidade do APK e copia para
  * artefatos/<jogo>/ do checkout principal. Com --install, instala e abre no aparelho ligado por adb.
  *
- * Só debug: nada aqui assina para a loja nem envia nada. Requer Node 22.18+, pnpm, JDK 21 e o Android SDK
- * (ANDROID_HOME ou a pasta padrão do Android Studio). Detalhes em README.md.
+ * Com --release: os ids reais do AdMob e a chave de upload vêm do ambiente ou da pasta de release da máquina
+ * (fora do git); sai o AAB assinado, conferido contra a chave. Nada aqui envia nada à loja. Requer Node 22.18+,
+ * pnpm, JDK 21 e o Android SDK (ANDROID_HOME ou a pasta padrão do Android Studio). Detalhes em README.md.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { adMobBuild, apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, realAdMobIds, versionCodeOf } from './lib/game.ts';
+import { parseEnv } from 'node:util';
+import { adMobBuild, artifactName, capacitorConfig, certSha256, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, mergeEnv, missingAdMobUnits, parseGames, realAdMobIds, signingFromEnv, versionCodeOf, withoutSigning } from './lib/game.ts';
 
 const shell = dirname(fileURLToPath(import.meta.url));
 const android = join(shell, 'android');
@@ -25,6 +28,7 @@ interface Options {
   game: string;
   skipWebBuild: boolean;
   install: boolean;
+  release: boolean;
   repoDir?: string;
   gamesDir?: string;
   versionCode?: number;
@@ -32,7 +36,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { game: '', skipWebBuild: false, install: false };
+  const opts: Options = { game: '', skipWebBuild: false, install: false, release: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     const value = (): string => {
@@ -42,6 +46,7 @@ function parseArgs(argv: string[]): Options {
     };
     if (arg === '--skip-web-build') opts.skipWebBuild = true;
     else if (arg === '--install') opts.install = true;
+    else if (arg === '--release') opts.release = true;
     else if (arg === '--repo-dir') opts.repoDir = resolve(value());
     else if (arg === '--games-dir') opts.gamesDir = resolve(value());
     else if (arg === '--device') opts.device = value();
@@ -52,7 +57,9 @@ function parseArgs(argv: string[]): Options {
     else if (!opts.game) opts.game = arg;
     else throw new Error(`Um jogo por vez (sobrou '${arg}').`);
   }
-  if (!opts.game) throw new Error('Uso: node build.ts <jogo> [--skip-web-build] [--install] [--device <serial>] [--repo-dir <pasta>] [--games-dir <pasta>] [--version-code <n>]');
+  if (!opts.game) throw new Error('Uso: node build.ts <jogo> [--release] [--skip-web-build] [--install] [--device <serial>] [--repo-dir <pasta>] [--games-dir <pasta>] [--version-code <n>]');
+  // O release leva os blocos reais do AdMob: anúncio real em aparelho de teste pode derrubar a conta.
+  if (opts.release && opts.install) throw new Error('--release não instala no aparelho: teste com o APK de debug.');
   return opts;
 }
 
@@ -137,6 +144,42 @@ function buildTool(sdk: string, name: string): string | null {
   return null;
 }
 
+/** A pasta de release da máquina, fora do git: a chave de upload e os .env com as senhas e os ids reais. */
+const releaseDir = (): string => resolve(process.env.RL_RELEASE_DIR ?? join(homedir(), '.racolabs', 'release'));
+
+/**
+ * O ambiente do build de release: o do processo (no CI, os segredos) completado por assinatura.env e
+ * <jogo>.env da pasta de release, e pela chave upload.jks de lá quando RL_KEYSTORE_FILE não vier.
+ */
+function releaseEnv(gameId: string): NodeJS.ProcessEnv {
+  const dir = releaseDir();
+  const file = (name: string): Record<string, string | undefined> => {
+    const path = join(dir, name);
+    return existsSync(path) ? parseEnv(readFileSync(path, 'utf8')) : {};
+  };
+  const env = mergeEnv(process.env, file('assinatura.env'), file(`${gameId}.env`));
+  const keystore = join(dir, 'upload.jks');
+  if (!env.RL_KEYSTORE_FILE && existsSync(keystore)) env.RL_KEYSTORE_FILE = keystore;
+  return env;
+}
+
+/** Roda o keytool do JDK e devolve a saída (em inglês, para o texto não mudar com o idioma da máquina). */
+function keytool(args: string[], env: NodeJS.ProcessEnv): string {
+  const res = spawnSync('keytool', ['-J-Duser.language=en', ...args], { env, encoding: 'utf8' });
+  if (res.error) throw new Error(`Não consegui rodar o keytool do JDK: ${res.error.message}`);
+  return `${res.stdout ?? ''}${res.stderr ?? ''}`;
+}
+
+/** Confere pacote, versão e nome do APK com o aapt2. */
+function checkIdentity(aapt2: string, apk: string, game: { appId: string; nome: string }, version: { name: string; code: number }): void {
+  const badging = execFileSync(aapt2, ['dump', 'badging', apk], { encoding: 'utf8' });
+  const id = /package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/.exec(badging);
+  const label = /application-label:'([^']*)'/.exec(badging)?.[1];
+  if (!id || id[1] !== game.appId || Number(id[2]) !== version.code || id[3] !== version.name || label !== game.nome) {
+    throw new Error(`O pacote saiu com a identidade ${id?.[1]} / ${id?.[2]} / ${id?.[3]} / '${label}'.`);
+  }
+}
+
 /** Largura e altura de um PNG (cabeçalho IHDR). */
 function pngSize(file: string): { width: number; height: number } {
   const buf = readFileSync(file);
@@ -189,12 +232,16 @@ function main(): void {
   const versionName = pkg.version ?? '';
   const version = { name: versionName, code: opts.versionCode ?? versionCodeOf(versionName) };
   const dist = join(repo, 'dist');
-  const ads = adMobBuild('debug', process.env);
+  const variant = opts.release ? 'release' : 'debug';
+  const buildEnv = opts.release ? releaseEnv(game.id) : process.env;
+  const ads = adMobBuild(variant, buildEnv);
+  const signing = opts.release ? signingFromEnv(buildEnv) : null;
+  if (signing && !existsSync(signing.keystore)) throw new Error(`Chave de release não encontrada em ${signing.keystore}.`);
   if (!opts.skipWebBuild) {
     step(`Build web de '${game.id}' em ${repo}`);
     // AdSense não pode rodar dentro de app: o build do app sai sempre sem ele (e nunca como build de portal).
-    // AdMob: este script só gera debug, então o jogo recebe sempre os blocos de teste do Google.
-    const env = { ...process.env, VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'android', ...ads.webEnv };
+    // AdMob: o debug recebe sempre os blocos de teste do Google; o release, os reais. A assinatura não vai ao build web.
+    const env = { ...withoutSigning(buildEnv), VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'android', ...ads.webEnv };
     run('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, env, shell: isWindows });
     run('pnpm', ['build'], { cwd: repo, env, shell: isWindows });
   }
@@ -204,6 +251,7 @@ function main(): void {
   step(`Preparando '${game.id}' (${game.appId} ${version.name}, versionCode ${version.code})`);
   const www = join(shell, 'www');
   const files = copyWeb(dist, www);
+  let bundle = '';
   for (const rel of files) {
     if (!/\.(js|html)$/.test(rel)) continue;
     const text = readFileSync(join(www, rel), 'utf8');
@@ -211,9 +259,17 @@ function main(): void {
       throw new Error(`O dist tem um id de AdSense (${rel}). AdSense não pode rodar em app: gere o dist por este script, sem --skip-web-build.`);
     }
     // Debug só com ids de teste: um dist feito fora deste script (com VITE_ADMOB_* reais) não entra no APK.
-    if (realAdMobIds(text).length > 0) {
+    if (!opts.release && realAdMobIds(text).length > 0) {
       throw new Error(`O dist tem bloco real de AdMob (${rel}), e este build é de debug. Gere o dist por este script, sem --skip-web-build.`);
     }
+    bundle += text;
+  }
+  if (opts.release) {
+    // Release só com os blocos reais deste jogo: um dist de debug, ou de outro jogo, não entra no AAB.
+    const missing = missingAdMobUnits(bundle, ads.webEnv);
+    if (missing.length > 0) throw new Error(`O dist não leva os blocos reais de AdMob (${missing.join(', ')}). Gere o dist por este script, com --release e sem --skip-web-build.`);
+    const foreign = realAdMobIds(bundle).filter((id) => !Object.values(ads.webEnv).includes(id) && id !== ads.appId);
+    if (foreign.length > 0) throw new Error(`O dist leva ids de AdMob que não são os deste build (${foreign.join(', ')}).`);
   }
 
   // --- 3. O que muda de um jogo para outro ----------------------------------------------------------
@@ -245,38 +301,54 @@ function main(): void {
   if (!existsSync(join(publicDir, 'index.html'))) throw new Error('O cap sync não deixou o index.html em assets/public.');
   if (existsSync(join(publicDir, 'sw.js'))) throw new Error('O service worker foi parar no pacote.');
 
-  // --- 5. O APK de debug ---------------------------------------------------------------------------
+  // --- 5. O pacote ---------------------------------------------------------------------------------
   // clean: o projeto é o mesmo para todos os jogos, e sobras do jogo anterior (outro pacote) quebram o build.
-  step('gradlew clean assembleDebug');
-  gradle(['clean', 'assembleDebug', '--console=plain', '-q'], { ...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk });
-  const built = join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
-  if (!existsSync(built)) throw new Error(`O Gradle não deixou o APK em ${built}.`);
+  // No release sai também um APK, só para conferir a identidade e o manifesto com o aapt2 (que não lê AAB).
+  const tasks = opts.release ? ['bundleRelease', 'assembleRelease'] : ['assembleDebug'];
+  step(`gradlew clean ${tasks.join(' ')}`);
+  gradle(['clean', ...tasks, '--console=plain', '-q'], { ...buildEnv, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk });
+  const outputs = join(android, 'app', 'build', 'outputs');
+  const builtApk = join(outputs, 'apk', variant, `app-${variant}.apk`);
+  if (!existsSync(builtApk)) throw new Error(`O Gradle não deixou o APK em ${builtApk}.`);
+  const builtAab = join(outputs, 'bundle', 'release', 'app-release.aab');
+  if (opts.release && !existsSync(builtAab)) throw new Error(`O Gradle não deixou o AAB em ${builtAab}.`);
 
-  // --- 6. Confere a identidade e entrega -------------------------------------------------------------
+  // --- 6. Confere a identidade (e, no release, os anúncios e a assinatura) e entrega -------------------
   const aapt2 = buildTool(sdk, 'aapt2');
-  if (aapt2) {
-    const badging = execFileSync(aapt2, ['dump', 'badging', built], { encoding: 'utf8' });
-    const id = /package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/.exec(badging);
-    const label = /application-label:'([^']*)'/.exec(badging)?.[1];
-    if (!id || id[1] !== game.appId || Number(id[2]) !== version.code || id[3] !== version.name || label !== game.nome) {
-      throw new Error(`O APK saiu com a identidade ${id?.[1]} / ${id?.[2]} / ${id?.[3]} / '${label}'.`);
-    }
-  } else {
-    console.warn('aapt2 não encontrado em build-tools: a identidade do APK não foi conferida.');
+  if (aapt2) checkIdentity(aapt2, builtApk, game, version);
+  else if (opts.release) throw new Error('aapt2 não encontrado em build-tools: não dá para conferir o release.');
+  else console.warn('aapt2 não encontrado em build-tools: a identidade do APK não foi conferida.');
+  let fingerprint = '';
+  if (signing && aapt2) {
+    const manifest = execFileSync(aapt2, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', builtApk], { encoding: 'utf8' });
+    if (!manifest.includes(ads.appId)) throw new Error('O manifesto do release não leva o App ID do AdMob deste jogo.');
+    if (/debuggable[^\n]*=\s*(true|0xffffffff)/.test(manifest)) throw new Error('O release saiu depurável.');
+    const key = certSha256(keytool(['-list', '-v', '-keystore', signing.keystore, '-alias', signing.alias, '-storepass:env', 'RL_KEYSTORE_PASSWORD'], buildEnv));
+    if (!key) throw new Error(`Não consegui ler o certificado '${signing.alias}' em ${signing.keystore} (alias ou senha).`);
+    const signed = certSha256(keytool(['-printcert', '-jarfile', builtAab], buildEnv));
+    if (signed !== key) throw new Error(`O AAB não saiu assinado com a chave de release (certificado ${signed ?? 'ausente'}).`);
+    fingerprint = key;
   }
   const out = join(principal, 'artefatos', game.id);
   mkdirSync(out, { recursive: true });
-  const apk = join(out, apkName(game, version.name, 'debug'));
-  cpSync(built, apk);
-  console.log(`\nAPK de debug de '${game.id}': ${apk} (${(statSync(apk).size / 1024 / 1024).toFixed(1)} MB, ${files.length} arquivos do jogo)`);
-  console.log('Assinado com a chave de debug desta máquina. Nada foi enviado nem publicado.');
+  const delivered = join(out, artifactName(game, version.name, variant));
+  cpSync(opts.release ? builtAab : builtApk, delivered);
+  const summary = `${(statSync(delivered).size / 1024 / 1024).toFixed(1)} MB, ${files.length} arquivos do jogo`;
+  if (opts.release) {
+    console.log(`\nAAB de release de '${game.id}': ${delivered} (${summary})`);
+    console.log(`Assinado com a chave de upload '${signing?.alias}' (SHA-256 ${fingerprint}), com os ids reais do AdMob.`);
+    console.log('Não instale em aparelho de teste. Nada foi enviado nem publicado.');
+  } else {
+    console.log(`\nAPK de debug de '${game.id}': ${delivered} (${summary})`);
+    console.log('Assinado com a chave de debug desta máquina. Nada foi enviado nem publicado.');
+  }
 
   // --- 7. No aparelho (opcional) ---------------------------------------------------------------------
   if (opts.install) {
     step('Instalando no aparelho');
     const adb = existsSync(join(sdk, 'platform-tools', isWindows ? 'adb.exe' : 'adb')) ? join(sdk, 'platform-tools', isWindows ? 'adb.exe' : 'adb') : 'adb';
     const target = opts.device ? ['-s', opts.device] : [];
-    run(adb, [...target, 'install', '-r', apk], { cwd: shell });
+    run(adb, [...target, 'install', '-r', delivered], { cwd: shell });
     run(adb, [...target, 'shell', 'am', 'start', '-n', `${game.appId}/app.racolabs.shell.MainActivity`], { cwd: shell });
   }
 }

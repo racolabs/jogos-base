@@ -12,6 +12,16 @@ gameFile.withReader('UTF-8') { game.load(it) }
     if (!game.getProperty(it)) throw new GradleException("android/game.properties sem '${it}'.")
 }
 
+// Assinatura de release: só por variável de ambiente (RL_KEYSTORE_FILE, RL_KEYSTORE_PASSWORD, RL_KEY_ALIAS,
+// RL_KEY_PASSWORD). O shell/build.ts --release as lê da pasta de release da máquina, fora do git; no CI são segredos.
+def rlKeystore = System.getenv('RL_KEYSTORE_FILE')
+gradle.taskGraph.whenReady { graph ->
+    def release = graph.allTasks.any { it.project == project && it.name in ['bundleRelease', 'assembleRelease'] }
+    if (release && !rlKeystore) {
+        throw new GradleException('Release sem assinatura: gere com "node build.ts <jogo> --release" na pasta shell (veja shell/README.md).')
+    }
+}
+
 android {
     // O namespace (classe R e MainActivity) é fixo; o que identifica o app na loja é o applicationId do jogo.
     namespace = "app.racolabs.shell"
@@ -34,10 +44,21 @@ android {
         // Nome, cores e ícone do jogo da vez (gerados, fora do git).
         main { res.srcDirs += ['src/game/res'] }
     }
-    buildTypes {
-        // Só o debug sai daqui (assinado com a chave de debug da máquina). A assinatura de release não mora
-        // no repositório: entra por segredo do CI ou variável de ambiente quando o envio à Play for decidido.
+    signingConfigs {
         release {
+            if (rlKeystore) {
+                storeFile file(rlKeystore)
+                storePassword System.getenv('RL_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RL_KEY_ALIAS')
+                keyPassword System.getenv('RL_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        // O debug sai assinado com a chave de debug da máquina. O release, com a chave de upload da Play, que
+        // não mora no repositório (veja acima).
+        release {
+            signingConfig rlKeystore ? signingConfigs.release : null
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

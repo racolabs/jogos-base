@@ -211,7 +211,54 @@ export function htmlForApp(html: string): string {
     .replace(/[ \t]*<link\b[^>]*\brel="manifest"[^>]*>[ \t]*\r?\n?/g, '');
 }
 
-/** Nome do APK entregue em artefatos/<jogo>/. */
-export function apkName(game: ShellGame, versionName: string, variant: 'debug'): string {
-  return `${game.appId}-${versionName}-${variant}.apk`;
+/** Nome do arquivo entregue em artefatos/<jogo>/: APK no debug, AAB (o que a Play recebe) no release. */
+export function artifactName(game: ShellGame, versionName: string, variant: 'debug' | 'release'): string {
+  return `${game.appId}-${versionName}-${variant}.${variant === 'release' ? 'aab' : 'apk'}`;
+}
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * Variáveis de ambiente da assinatura de release, lidas pelo Gradle (android/app/build.gradle). A chave e as
+ * senhas nunca ficam no repositório: vêm da pasta de release da máquina (fora do git) ou de segredos do CI.
+ */
+export const SIGNING_VARS = ['RL_KEYSTORE_FILE', 'RL_KEYSTORE_PASSWORD', 'RL_KEY_ALIAS', 'RL_KEY_PASSWORD'] as const;
+
+/**
+ * Junta ao ambiente o que veio de arquivos .env (já convertidos), na ordem. O que já está no ambiente vence
+ * (é assim que o CI passa os segredos); entre arquivos, vence o primeiro que definir.
+ */
+export function mergeEnv(env: Env, ...files: Env[]): Env {
+  const out: Env = { ...env };
+  for (const file of files) {
+    for (const [key, value] of Object.entries(file)) {
+      if (value !== undefined && (out[key] ?? '') === '') out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** O que identifica a chave de release (sem as senhas). Falta de qualquer variável falha, dizendo qual. */
+export function signingFromEnv(env: Env): { keystore: string; alias: string } {
+  for (const key of SIGNING_VARS) {
+    if ((env[key] ?? '').trim() === '') throw new Error(`Release: defina ${key} no ambiente ou na pasta de release (veja shell/README.md).`);
+  }
+  return { keystore: (env.RL_KEYSTORE_FILE ?? '').trim(), alias: (env.RL_KEY_ALIAS ?? '').trim() };
+}
+
+/** O ambiente sem as variáveis da assinatura: o build web do jogo não precisa delas e não as recebe. */
+export function withoutSigning(env: Env): Env {
+  const out: Env = { ...env };
+  for (const key of SIGNING_VARS) delete out[key];
+  return out;
+}
+
+/** Variáveis de bloco de anúncio cujo id real não está no pacote: um release assim sairia sem anúncio ou com o de teste. */
+export function missingAdMobUnits(bundle: string, webEnv: Record<string, string>): string[] {
+  return ADMOB_UNIT_VARS.filter((key) => !webEnv[key] || !bundle.includes(webEnv[key]));
+}
+
+/** SHA-256 do certificado na saída do keytool (-list -v ou -printcert -jarfile), ou null se não houver. */
+export function certSha256(keytoolOutput: string): string | null {
+  return /SHA-?256:\s*((?:[0-9A-F]{2}:){31}[0-9A-F]{2})/i.exec(keytoolOutput)?.[1]?.toUpperCase() ?? null;
 }
