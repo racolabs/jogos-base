@@ -11,7 +11,8 @@ Código comum dos jogos casuais, publicado como pacote versionado. Cada jogo dep
 | `seo` | Páginas pré-renderizadas por variação e idioma, `hreflang`, sitemap, dados estruturados, imagem de compartilhamento ([docs/seo.md](docs/seo.md)) |
 | `daily` | Desafio do dia com semente comum, dias seguidos e resultado compartilhável |
 | `ui` | Botões, folhas, animações, sons, vibração, modo escuro e letra grande; `HelpMore` ([Ajuda e mais](#ajuda-e-mais-helpmore)) |
-| `shell` | Casca Capacitor para Android e iOS |
+| `app` | O jogo dentro da casca (e no navegador, pelo mesmo código): plataforma e versão, ciclo de vida, sessões e os sinais que as travas de anúncio usam ([src/app/README.md](src/app/README.md)) |
+| `shell` | Casca Capacitor: um projeto Android para todos os jogos, o jogo da vez entra por uma tabela ([shell/README.md](shell/README.md)). Não vai no pacote; iOS ainda não |
 | `cross-promo` | Espaço que mostra os outros jogos |
 
 Toda dependência de terceiros fica atrás de uma interface nossa, para trocar de fornecedor sem reescrever os jogos.

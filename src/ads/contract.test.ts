@@ -437,8 +437,8 @@ function targetingLeaks(o: Outbound): string[] {
   return out;
 }
 
-/** Acoplamento proibido nos fontes das implementações (tudo menos o lugar da frequência: controller.ts, rules.ts, index.ts, guard.ts). */
-const FREQUENCY_FILES = new Set(['controller.ts', 'rules.ts', 'index.ts', 'guard.ts']);
+/** Acoplamento proibido nos fontes das implementações (tudo menos o lugar da frequência: controller.ts, rules.ts, signals.ts, index.ts, guard.ts). */
+const FREQUENCY_FILES = new Set(['controller.ts', 'rules.ts', 'signals.ts', 'index.ts', 'guard.ts']);
 const FORBIDDEN_MODULE = /(?:^|\/)(?:rules|controller)(?:\.[tj]s)?$|(?:^|\/)(?:metrics|missions|storage|daily)(?:\/|$)/;
 const STORAGE_GLOBALS = /\b(?:localStorage|sessionStorage|indexedDB)\b/;
 

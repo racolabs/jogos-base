@@ -1,0 +1,63 @@
+apply plugin: 'com.android.application'
+
+// O jogo da vez: tudo o que muda de um jogo para outro vem de game.properties e de app/src/game/res,
+// gerados por shell/build.ts a partir da tabela shell/games.json. Nenhuma linha daqui muda por jogo.
+def game = new Properties()
+def gameFile = rootProject.file('game.properties')
+if (!gameFile.exists()) {
+    throw new GradleException('Falta android/game.properties. Gere com "node build.ts <jogo>" na pasta shell (veja shell/README.md).')
+}
+gameFile.withReader('UTF-8') { game.load(it) }
+['appId', 'versionCode', 'versionName', 'orientation'].each {
+    if (!game.getProperty(it)) throw new GradleException("android/game.properties sem '${it}'.")
+}
+
+android {
+    // O namespace (classe R e MainActivity) é fixo; o que identifica o app na loja é o applicationId do jogo.
+    namespace = "app.racolabs.shell"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId game.getProperty('appId')
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode game.getProperty('versionCode') as Integer
+        versionName game.getProperty('versionName')
+        manifestPlaceholders = [rlOrientation: game.getProperty('orientation')]
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    sourceSets {
+        // Nome, cores e ícone do jogo da vez (gerados, fora do git).
+        main { res.srcDirs += ['src/game/res'] }
+    }
+    buildTypes {
+        // Só o debug sai daqui (assinado com a chave de debug da máquina). A assinatura de release não mora
+        // no repositório: entra por segredo do CI ou variável de ambiente quando o envio à Play for decidido.
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'

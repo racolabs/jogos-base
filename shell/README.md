@@ -1,0 +1,84 @@
+# shell: a casca Capacitor dos jogos
+
+Um projeto Capacitor (Android hoje) para todos os jogos RacoLabs. O jogo da vez entra pela tabela [`games.json`](games.json): mudam o pacote, o nome, o ícone, as cores e a pasta do build web. Nenhuma linha de código nativo muda de um jogo para outro. Issue: [racolabs/jogos-base#32](https://github.com/racolabs/jogos-base/issues/32).
+
+Esta pasta não vai para os jogos: o `files` do `package.json` da base só publica `src` e `lib`.
+
+## Gerar o APK de debug
+
+```powershell
+cd shell
+pnpm install --frozen-lockfile --ignore-workspace   # só na primeira vez (o build faz sozinho se faltar)
+node build.ts dobra
+node build.ts paciencia --install                   # instala e abre no aparelho ligado por adb
+```
+
+Sai em `artefatos\<jogo>\<appId>-<versão>-debug.apk`, no checkout principal do `jogos-base` (também quando o script roda de um worktree). `artefatos\` fica fora do git.
+
+O que o `build.ts` faz, na ordem:
+
+1. Lê a linha do jogo em `games.json` e confere a máquina (JDK 21, Android SDK).
+2. Roda `pnpm install --frozen-lockfile` e `pnpm build` no repositório irmão do jogo (`..\..\<repo>`), com `VITE_ADSENSE_CLIENT` vazio: **AdSense não pode rodar dentro de app**. `VITE_ANALISA_KEY`, se estiver no ambiente, passa.
+3. Copia o `dist` para `www\` sem o service worker (`sw.js`, `registerSW.js`, `workbox-*.js`), sem o manifesto do PWA e sem arquivos de buscador (`sitemap.xml`, `robots.txt`, `llms.txt`, `og\`). O pacote já é offline; um cache por cima dele serviria a versão antiga depois de atualizar o app. Falha se achar um id de AdSense no que vai para o pacote.
+4. Gera `capacitor.config.json`, `android\game.properties` e `android\app\src\game\res\` (nome, cores do tema claro e escuro, ícone).
+5. `cap sync android` e `gradlew assembleDebug`.
+6. Confere pacote, versão e nome do APK com `aapt2` e copia para `artefatos\`.
+
+Opções: `--skip-web-build` (usa o `dist` que já existe; só vale para `dist` gerado por este script), `--install`, `--device <serial>`, `--repo-dir <pasta>` (o repositório do jogo em outro lugar, por exemplo um worktree), `--games-dir <pasta>`, `--version-code <n>`.
+
+Só debug. O APK é assinado com a chave de debug da máquina. **Nada aqui assina para a loja, gera AAB nem envia nada.** A chave de release nunca entra no repositório (`*.jks`, `*.keystore` e `keystore.properties` estão no `.gitignore`).
+
+## Pré-requisitos
+
+- Node 22.18 ou mais novo (o script é TypeScript rodado direto pelo Node) e pnpm.
+- JDK 21 no `PATH` (exigência do Capacitor 8).
+- Android SDK com a plataforma 36 e `build-tools`. O script procura em `ANDROID_HOME`, `ANDROID_SDK_ROOT` e na pasta padrão do Android Studio (`%LOCALAPPDATA%\Android\Sdk`).
+- O repositório do jogo clonado ao lado do `jogos-base`.
+
+No Windows, se o Gradle falhar com `Unable to establish loopback connection` (o JDK 17+ usa um socket AF_UNIX na pasta temporária, e em algumas máquinas a conexão falha), o script tenta de novo fazendo o JDK usar TCP local.
+
+## Trocar de jogo: só a tabela
+
+| Campo | O que é |
+| --- | --- |
+| `id` | id do jogo no estúdio (`dobra`, `paciencia`) |
+| `repo` | pasta irmã do `jogos-base` com o repositório do jogo |
+| `appId` | `applicationId` no Android (e bundle id no iOS, quando houver). **Não muda depois da primeira publicação** |
+| `nome` | o que aparece embaixo do ícone |
+| `cor`, `corEscura` | fundo do jogo nos temas claro e escuro (janela e abertura, antes de a página desenhar; os mesmos `theme-color` do `index.html` do jogo) |
+| `icone`, `corDoIcone` | PNG quadrado e sangrado (sem cantos transparentes) dentro do `dist`, com 432 px ou mais, e a cor de fundo dele |
+| `orientacao` | `portrait` ou `any` |
+
+A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.3` vira `10203`); quando a casca mudar sem o jogo mudar, passe `--version-code`.
+
+## O que a casca faz
+
+- Serve o `dist` de dentro do pacote em `https://localhost` (padrão do Capacitor), sem rede. O `localStorage` do jogo (perfil, estado de anúncio, id anônimo) mora nessa origem: **trocar o host depois de publicar apaga o progresso de quem já instalou**.
+- Páginas de pasta do próprio jogo (`/pt/privacidade/`, `/pt/como-jogar/`) abrem de verdade. O Capacitor trocaria todo endereço sem extensão pelo `index.html` da raiz; a regra (`PaginaDePasta`, pura e testada) devolve o `index.html` da pasta quando ele existe no pacote.
+- Acrescenta `RacoLabsAndroid/1` ao user agent, como a casca Windows faz com `RacoLabsWindows/1`.
+- Plugin `@capacitor/app` instalado: o jogo recebe `appStateChange` e a versão do app por `window.Capacitor.Plugins.App`, sem instalar nenhum pacote do Capacitor (veja [`src/app`](../src/app/README.md)).
+- Fundo da janela e do WebView na cor do jogo (claro ou escuro, conforme o aparelho), ícone adaptativo a partir do PNG do jogo.
+- `allowBackup="false"`: partida, recordes e estado de anúncio ficam só no aparelho.
+- Link para fora do jogo abre no navegador do aparelho (comportamento do Capacitor).
+
+## Estrutura
+
+```
+games.json                 a tabela dos jogos
+build.ts                   o build de um jogo
+lib\game.ts                as regras sem disco nem Capacitor (tabela, versionCode, recursos, o que sai do dist), testadas
+package.json, pnpm-lock    Capacitor com versão fixa
+android\                   o projeto nativo, um só; o jogo da vez entra por game.properties e app\src\game\res
+```
+
+Gerados e fora do git: `www\`, `capacitor.config.json`, `android\game.properties`, `android\app\src\game\`, `android\capacitor.settings.gradle`, `android\app\capacitor.build.gradle` (os dois últimos são escritos pelo `cap sync` com caminhos do `node_modules` da máquina). Por isso o projeto só abre no Android Studio depois de um `node build.ts <jogo>`.
+
+Testes: `pnpm test` na raiz da base cobre `lib\game.ts`; `gradlew testDebugUnitTest` em `android\` cobre `PaginaDePasta`.
+
+## iOS
+
+Não há projeto iOS ainda. A tabela, o `build.ts` até o passo 4 e o código do jogo não dependem de Android; quando o escopo for confirmado, `npx cap add ios` cria `ios\` ao lado de `android\` e o `appId` da tabela vira o bundle id.
+
+## Fora daqui
+
+Anúncio (AdMob e UMP, [#33](https://github.com/racolabs/jogos-base/issues/33)), compra "Sem anúncios", assinatura de release, AAB e envio à Play.

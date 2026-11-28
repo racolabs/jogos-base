@@ -3,3 +3,6 @@ dist
 coverage
 *.log
 .DS_Store
+
+# Entregas locais (APK): ficam no checkout principal, nunca no git.
+artefatos/

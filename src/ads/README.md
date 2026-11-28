@@ -96,7 +96,7 @@ Anúncio personalizado só com consentimento explícito de adulto; sem isso, tud
 | `GoogleConsentProvider` | web (`consent-google.ts`) | CMP do Google (AdSense > Privacidade e mensagens), lido por `__tcfapi` (TCF v2) e reaberto por `googlefc.showRevocationMessage()` |
 | `NoCmpConsentProvider` | qualquer | sem CMP: sempre `non-personalized`; não há o que rever |
 | `FakeConsentProvider` | testes | formulário de um passo: `respond('accept' \| 'decline')`, conta `responses` |
-| UMP (Capacitor) | app (`consent-app.ts`) | **não implementado**: depende do app Capacitor (racolabs/jogos-base#32, Fase 3). O arquivo documenta o mapa UMP -> interface e os tipos do plugin (`UmpBridge`) |
+| UMP (Capacitor) | app (`consent-app.ts`) | **não implementado**: a casca existe (`shell/`, racolabs/jogos-base#32); o plugin do UMP entra com o AdMob (racolabs/jogos-base#33). O arquivo documenta o mapa UMP -> interface e os tipos do plugin (`UmpBridge`) |
 
 ```ts
 const consent = new GoogleConsentProvider();           // ou new NoCmpConsentProvider() em desenvolvimento

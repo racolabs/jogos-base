@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.0
+
+Casca Capacitor Android comum e os sinais para decidir quando mostrar anúncio. (#32)
+
+- **`shell/`** (não vai no pacote): um projeto Capacitor 8 para todos os jogos. `node build.ts <jogo>` lê `games.json` (pacote, nome, cores, ícone), gera o `dist` do jogo sem AdSense e sem service worker e sai com o APK de debug em `artefatos/<jogo>/`. Dobra e Paciência saem da mesma casca. Só debug: nada assina para a loja nem envia nada. Detalhes em `shell/README.md`.
+- **`jogos-base/app`** (novo): `platformOf`/`loadAppInfo` (web, android ou ios; versão do app), `appLifecycle` (plugin App do Capacitor na casca, visibilidade da página no navegador, `FakeLifecycle` nos testes) e `AppSession`, que liga o ciclo de vida ao `AdsController` e às métricas. O jogo não instala pacote do Capacitor: a base lê `window.Capacitor` por interfaces.
+- **Sinais calculados** (`src/ads/signals.ts`): `sessionTrendFalling` e `quitAfterAdCount7d` existiam no `PlayerAdState` e pesavam no intervalo, mas nada os calculava. Agora saem do histórico de sessões por dia (7 dias) e das saídas logo depois de intersticial, guardados no próprio `PlayerAdState`. Estado salvo por versão antiga é aceito (`normalizePlayerAdState`).
+- **`AdsController`**: `appBackgrounded()`, `appForegrounded()` (sessão nova depois de `sessionGapSec`, confirma a saída depois de anúncio), `adShowing`, `onDecision` (todo pedido de anúncio, mostrado ou não, com o motivo do bloqueio) e `adDecisionData` para o evento `ad`. `betweenGames(placement)` e `watchRewarded({ placement })` levam o lugar do pedido.
+- **App open** (encaixe para a #33): carimbos `lastBackgroundAt`, `lastAppOpenAt` e `appOpensToday`, regra pura `appOpenBlock` (1 por dia, só na volta depois de 4 horas) e `AdsController.appOpenBlock()`/`appOpenResult()`. `AdProvider` não mudou.
+- **`AdConfig`**: `sessionGapSec` (1800), `quitAfterAdSec` (30), `quitAwaySec` (120), `appOpenAwaySec` (14400) e `appOpenPerDay` (1), com faixas em `AD_LIMITS`.
+- **Métricas**: `AnalisaSink` aceita `context` (plataforma, framework e versão do app; antes era `platform: 'web'` fixo). `Metrics.newSession()` troca o `sid` sem recarregar a página. `Metrics.flush()` agora esvazia a fila inteira, lote por lote, e o que entra durante um envio vai no mesmo flush (na ida ao segundo plano pode não haver outra chance).
+- Para o jogo adotar: trocar `ads.startSession()`, o `track('session_start')` e o flush no `visibilitychange` por `new AppSession({ ads, metrics }).start()`, e os `track('ad', ...)` manuais por `onDecision`. Exemplo em `src/app/README.md`. **Atenção no painel**: com `onDecision`, o evento `ad` de intersticial passa a sair também quando não mostrou; impressão é `outcome = shown`.
+
 ## 0.16.0
 
 "Sobre o jogo" visível e raiz com texto, para as páginas que levam anúncio não serem só o jogo (o AdSense recusou racolabs.app por "conteúdo de baixo valor"). Opcional; quem não usa não muda nada.

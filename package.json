@@ -1,6 +1,6 @@
 {
   "name": "jogos-base",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "description": "Base compartilhada dos jogos casuais. Instalada pelos jogos por tag git (github:racolabs/jogos-base#vX.Y.Z).",
@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./ads": "./src/ads/index.ts",
     "./ads/guard": "./src/ads/guard.ts",
+    "./app": "./src/app/index.ts",
     "./compliance": "./src/compliance/index.ts",
     "./config": "./src/config/index.ts",
     "./storage": "./src/storage/index.ts",

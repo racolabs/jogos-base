@@ -1,0 +1,19 @@
+{
+  "name": "racolabs-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Casca Capacitor dos jogos RacoLabs: um projeto Android para todos, o jogo da vez entra pela tabela games.json.",
+  "scripts": {
+    "apk": "node build.ts"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  },
+  "packageManager": "pnpm@10.28.0"
+}

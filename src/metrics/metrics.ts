@@ -70,13 +70,28 @@ export interface MetricsOptions {
 
 export class Metrics {
   private queue: MetricsEvent[] = [];
-  private sending = false;
+  private sending: Promise<void> | null = null;
+  private again = false;
   private readonly opts: Required<Omit<MetricsOptions, 'groups' | 'sessionId'>> & { groups: Record<string, string> };
-  readonly sid: string;
+  private currentSid: string;
 
   constructor(opts: MetricsOptions) {
     this.opts = { batchSize: 20, maxQueue: 200, now: Date.now, groups: {}, ...opts };
-    this.sid = opts.sessionId ?? randomSid();
+    this.currentSid = opts.sessionId ?? randomSid();
+  }
+
+  /** Id da sessão atual. */
+  get sid(): string {
+    return this.currentSid;
+  }
+
+  /**
+   * Começa outra sessão sem recarregar a página: o app que volta do segundo plano depois de muito tempo.
+   * Os eventos já na fila ficam com o id da sessão em que nasceram.
+   */
+  newSession(sessionId: string = randomSid()): string {
+    this.currentSid = sessionId;
+    return this.currentSid;
   }
 
   setGroups(groups: Record<string, string>): void {
@@ -98,19 +113,42 @@ export class Metrics {
     return this.queue.length;
   }
 
-  /** Envia o que está na fila. Chame também ao esconder a página (pagehide / visibilitychange). */
-  async flush(): Promise<void> {
-    if (this.sending || this.queue.length === 0) return;
-    this.sending = true;
-    const batch = this.queue.slice(0, this.opts.batchSize);
-    try {
-      const ok = await this.opts.sink.send(batch);
-      if (ok) this.queue.splice(0, batch.length);
-    } catch {
-      /* fica na fila para a próxima */
-    } finally {
-      this.sending = false;
+  /**
+   * Envia o que está na fila. Chame também quando o jogo sai da frente: na web, ao esconder a página
+   * (visibilitychange); no app, na ida ao segundo plano (num WebView os eventos da página não são confiáveis).
+   * O AppSession de `jogos-base/app` faz isso nos dois casos.
+   */
+  flush(): Promise<void> {
+    // Envio em andamento: o que entrou na fila depois vai logo em seguida, no mesmo esvaziamento
+    // (na ida ao segundo plano pode não haver outra chance).
+    if (this.sending) {
+      this.again = true;
+      return this.sending;
     }
+    if (this.queue.length === 0) return Promise.resolve();
+    this.sending = this.drain().finally(() => {
+      this.sending = null;
+    });
+    return this.sending;
+  }
+
+  /** Envia a fila toda, um lote por vez. Para no primeiro lote recusado: ele fica na fila para a próxima. */
+  private async drain(): Promise<void> {
+    do {
+      this.again = false;
+      while (this.queue.length > 0) {
+        const batch = this.queue.slice(0, this.opts.batchSize);
+        let ok = false;
+        try {
+          ok = await this.opts.sink.send(batch);
+        } catch {
+          ok = false;
+        }
+        if (!ok) return;
+        const sent = new Set(batch.map((e) => e.id));
+        this.queue = this.queue.filter((e) => !sent.has(e.id));
+      }
+    } while (this.again);
   }
 }
 
