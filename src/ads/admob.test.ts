@@ -331,6 +331,22 @@ describe('AdMobProvider: banner ancorado no espaço do jogo', () => {
     }
   });
 
+  it('espaço ainda invisível à espera do anúncio (o ponto cai no pai dele) não conta como coberto', async () => {
+    const { ads, of } = setup();
+    const zone = document.createElement('div');
+    document.body.appendChild(zone);
+    const slot = bannerSlot();
+    zone.appendChild(slot);
+    (document as Document & { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => zone;
+    try {
+      expect(await ads.showBanner('home', slot)).toBe(true);
+      expect(of('showBanner')).toHaveLength(1);
+      ads.hideBanner('home');
+    } finally {
+      delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+    }
+  });
+
   it('a rede não entregou o banner: devolve false e tira o que sobrou', async () => {
     const { ads, of } = setup({}, { resumeBanner: true });
     expect(await ads.showBanner('home', bannerSlot())).toBe(false);

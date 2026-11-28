@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.18.0
+
+AdMob no app, atrás do `AdProvider`, e "outros jogos" abrindo a loja dentro do app. (#33)
+
+- **`AdMobProvider`** (`jogos-base/ads`): banner, intersticial, premiado e app open pelo plugin de AdMob da casca Capacitor. O jogo não instala o plugin: a base o lê em `window.Capacitor.Plugins.AdMob` pela interface `AdMobBridge`. `adMobFromEnv(import.meta.env)` devolve `{ ads, consent }` na casca e `null` fora dela.
+- **UMP antes do primeiro anúncio**: `UmpConsentProvider` implementa `ConsentProvider` sobre o `UmpBridge` (`capacitorUmpBridge` adapta o plugin). O SDK de anúncio só inicia depois de o UMP liberar (`canRequestAds`); sem liberação, nenhum pedido sai.
+- **Não personalizado por padrão**: todo pedido leva `npa`, inclusive o de app open. O app nunca chega a `personalized` hoje, porque o plugin não expõe os propósitos TCF.
+- **Idade desconhecida** (`UNKNOWN_AGE_AD_POLICY`, o padrão do app): tag de público infantil, tag de menor de idade e só anúncio de classificação livre. O jogo que souber que o jogador é adulto passa outra política.
+- **IDs**: com `VITE_ADS_TEST=1`, os blocos de teste do Google (`ADMOB_TEST_UNITS`); os reais só por `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED` e `VITE_ADMOB_APP_OPEN` no build. Nenhum ID real no repositório.
+- **Banner**: nativo, ancorado no espaço que o jogo reserva (320x50). Some quando o espaço rola, é coberto por outra tela ou sai da página; volta quando o espaço reaparece no mesmo lugar, sem novo pedido.
+- **App open**: `AdProvider.appOpen` (opcional) carrega e mostra; `AdsController.appOpenOnReturn(awaySec)` aplica a regra (1 por dia, só na volta depois de 4 horas, nunca para quem pagou nem no primeiro dia) e o `AppSession` chama na abertura e em cada volta. Novo `appOpenWaitSec` (3): quanto esperar o anúncio carregar antes de seguir sem ele.
+- **Casca** (`shell/`): plugin `@capacitor-community/admob` 8.5.1 com um patch (`shell/patches`) para o app open aceitar `npa`; App ID do AdMob no manifesto por jogo (`game.properties`); permissão `AD_ID` removida; debug sai sempre com os ids de teste do Google (`adMobBuild`).
+- **Outros jogos na loja**: `GameInfo.playId` (pacote na Google Play). Na casca Android (user agent `RacoLabsAndroid/`), `appLinkProps` troca o site pela ficha na Play e `MoreGames` esconde o jogo sem ficha, em vez de cair no site. Dobra e Paciência têm `playId`; Sudoku e Mahjong ainda não. Web e casca Windows não mudam; a regra `crossPromo` do portal continua.
+- Contrato (`contract.test.ts`): `AdMobProvider` entra com harness próprio, e o pedido de app open é conferido como os outros.
+
 ## 0.17.0
 
 Casca Capacitor Android comum e os sinais para decidir quando mostrar anúncio. (#32)

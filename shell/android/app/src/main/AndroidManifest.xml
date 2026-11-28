@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- allowBackup desligado: partida, recordes e estado de anúncio ficam só no aparelho (regra da base). -->
     <application
@@ -25,6 +26,11 @@
 
         </activity>
 
+        <!-- App ID do AdMob do jogo da vez (game.properties). No debug é o de teste do Google; o real só entra por variável de build. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${rlAdMobAppId}" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -39,4 +45,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Anúncio não personalizado e público de idade desconhecida: o app não lê o ID de publicidade do aparelho. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 </manifest>

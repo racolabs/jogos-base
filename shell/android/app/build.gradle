@@ -8,7 +8,7 @@ if (!gameFile.exists()) {
     throw new GradleException('Falta android/game.properties. Gere com "node build.ts <jogo>" na pasta shell (veja shell/README.md).')
 }
 gameFile.withReader('UTF-8') { game.load(it) }
-['appId', 'versionCode', 'versionName', 'orientation'].each {
+['appId', 'versionCode', 'versionName', 'orientation', 'admobAppId'].each {
     if (!game.getProperty(it)) throw new GradleException("android/game.properties sem '${it}'.")
 }
 
@@ -22,7 +22,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode game.getProperty('versionCode') as Integer
         versionName game.getProperty('versionName')
-        manifestPlaceholders = [rlOrientation: game.getProperty('orientation')]
+        manifestPlaceholders = [rlOrientation: game.getProperty('orientation'), rlAdMobAppId: game.getProperty('admobAppId')]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

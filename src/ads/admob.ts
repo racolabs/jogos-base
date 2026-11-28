@@ -362,7 +362,9 @@ export class AdMobProvider implements AdProvider {
     const height = this.opts.bannerHeight ?? 50;
     if (rect.width < 320 || rect.height < height || rect.top < 0 || rect.top + height > w.innerHeight) return null;
     const hit = w.document.elementFromPoint?.(rect.left + rect.width / 2, rect.top + height / 2);
-    if (hit !== undefined && hit !== null && hit !== slot && !slot.contains(hit)) return null;
+    // Coberto = o que está naquele ponto não é o espaço, nem algo dentro dele, nem quem o contém (o espaço ainda
+    // invisível, à espera do anúncio, deixa o toque passar para o pai; uma folha por cima não é pai dele).
+    if (hit !== undefined && hit !== null && hit !== slot && !slot.contains(hit) && !hit.contains(slot)) return null;
     const margin = Math.round(rect.top - this.safeTop(w));
     return margin >= 0 ? margin : null;
   }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../../src/ui/games.tsx';
-import { apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
+import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, adMobBuild, apkName, capacitorConfig, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
 const row = (patch: Record<string, unknown> = {}) => ({
@@ -69,13 +69,43 @@ describe('o que se gera de uma linha', () => {
     expect(gameNightResourcesXml(game)).toContain('<color name="rl_bg">#121320</color>');
   });
   it('game.properties: só ASCII, com a orientação do Android', () => {
-    const props = gameProperties(game, { name: '0.1.0', code: 100 });
-    expect(props).toContain('appId=app.racolabs.paciencia\nversionName=0.1.0\nversionCode=100\norientation=portrait\n');
+    const props = gameProperties(game, { name: '0.1.0', code: 100 }, ADMOB_TEST_APP_ID);
+    expect(props).toContain('appId=app.racolabs.paciencia\nversionName=0.1.0\nversionCode=100\norientation=portrait\nadmobAppId=ca-app-pub-3940256099942544~3347511713\n');
     expect(props.split('\n').slice(1).join('\n')).toMatch(/^[\x20-\x7e\n]*$/);
-    expect(gameProperties({ ...game, orientacao: 'any' }, { name: '0.1.0', code: 100 })).toContain('orientation=unspecified');
+    expect(gameProperties({ ...game, orientacao: 'any' }, { name: '0.1.0', code: 100 }, ADMOB_TEST_APP_ID)).toContain('orientation=unspecified');
   });
   it('nome do APK leva pacote, versão e debug', () => {
     expect(apkName(game, '0.1.0', 'debug')).toBe('app.racolabs.paciencia-0.1.0-debug.apk');
+  });
+});
+
+describe('ids de anúncio do build', () => {
+  const real = {
+    ADMOB_APP_ID: 'ca-app-pub-1111111111111111~2000000000',
+    VITE_ADMOB_BANNER: 'ca-app-pub-1111111111111111/2000000001',
+    VITE_ADMOB_INTERSTITIAL: 'ca-app-pub-1111111111111111/2000000002',
+    VITE_ADMOB_REWARDED: 'ca-app-pub-1111111111111111/2000000003',
+    VITE_ADMOB_APP_OPEN: 'ca-app-pub-1111111111111111/2000000004',
+  };
+  it('debug usa sempre os ids de teste do Google, mesmo com os reais no ambiente', () => {
+    const build = adMobBuild('debug', real);
+    expect(build.appId).toBe(ADMOB_TEST_APP_ID);
+    expect(build.webEnv).toEqual({ VITE_ADS_TEST: '1', VITE_ADMOB_BANNER: '', VITE_ADMOB_INTERSTITIAL: '', VITE_ADMOB_REWARDED: '', VITE_ADMOB_APP_OPEN: '' });
+    expect(JSON.stringify(build)).not.toContain('1111111111111111');
+  });
+  it('release leva os reais do ambiente e desliga o modo de teste', () => {
+    const build = adMobBuild('release', real);
+    expect(build.appId).toBe(real.ADMOB_APP_ID);
+    expect(build.webEnv).toEqual({ VITE_ADS_TEST: '', VITE_ADMOB_BANNER: real.VITE_ADMOB_BANNER, VITE_ADMOB_INTERSTITIAL: real.VITE_ADMOB_INTERSTITIAL, VITE_ADMOB_REWARDED: real.VITE_ADMOB_REWARDED, VITE_ADMOB_APP_OPEN: real.VITE_ADMOB_APP_OPEN });
+  });
+  it('release sem id, com id malformado ou com id de teste falha, dizendo qual', () => {
+    expect(() => adMobBuild('release', {})).toThrow(/ADMOB_APP_ID/);
+    expect(() => adMobBuild('release', { ...real, ADMOB_APP_ID: ADMOB_TEST_APP_ID })).toThrow(/teste/);
+    for (const key of ADMOB_UNIT_VARS) {
+      expect(() => adMobBuild('release', { ...real, [key]: '' }), key).toThrow(new RegExp(key));
+      expect(() => adMobBuild('release', { ...real, [key]: 'ca-pub-123' }), key).toThrow(new RegExp(key));
+    }
+    expect(() => adMobBuild('release', { ...real, VITE_ADMOB_REWARDED: 'ca-app-pub-3940256099942544/5224354917' })).toThrow(/teste/);
   });
 });
 
@@ -98,5 +128,9 @@ describe('o dist dentro do app', () => {
     ].join('\n');
     expect(htmlForApp(html)).toBe(['<head>', '    <script type="module" crossorigin src="/assets/index-abc.js"></script>', '</head>'].join('\n'));
     expect(htmlForApp('<p>sem nada</p>')).toBe('<p>sem nada</p>');
+  });
+  it('o texto "Sobre o jogo" do site não vai para baixo do jogo no app', () => {
+    const html = '<body>\n<div id="root"></div>\n<section class="rl-about" data-seo="about" aria-labelledby="rl-about-title"><h2 id="rl-about-title">Sobre</h2><h3>Como jogar</h3><p>Texto.</p></section>\n<script type="module" src="/assets/a.js"></script>\n</body>';
+    expect(htmlForApp(html)).toBe('<body>\n<div id="root"></div>\n<script type="module" src="/assets/a.js"></script>\n</body>');
   });
 });

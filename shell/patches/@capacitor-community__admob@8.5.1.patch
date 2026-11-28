@@ -1,0 +1,50 @@
+diff --git a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
+index ab3842c..de31732 100644
+--- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
++++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
+@@ -2,6 +2,8 @@ package com.getcapacitor.community.admob.appopen
+ 
+ import android.app.Activity
+ import android.content.Context
++import android.os.Bundle
++import com.google.ads.mediation.admob.AdMobAdapter
+ import com.getcapacitor.community.admob.helpers.AdExpiration
+ import com.google.android.gms.ads.AdError
+ import com.google.android.gms.ads.AdRequest
+@@ -20,7 +22,7 @@ class AppOpenAdManager(val adUnitId: String) {
+     val isAdLoaded: Boolean
+         get() = appOpenAd != null && expiration?.isExpired() == false
+ 
+-    fun loadAd(context: Context, onLoaded: () -> Unit, onFailed: (LoadAdError?) -> Unit, onPaidEvent: (AdValue, String, String) -> Unit) {
++    fun loadAd(context: Context, npa: Boolean, onLoaded: () -> Unit, onFailed: (LoadAdError?) -> Unit, onPaidEvent: (AdValue, String, String) -> Unit) {
+         if (isAdLoaded) {
+             onLoaded()
+             return
+@@ -39,7 +41,14 @@ class AppOpenAdManager(val adUnitId: String) {
+         appOpenAd = null
+         expiration = null
+         isLoadingAd = true
+-        val request = AdRequest.Builder().build()
++        // RacoLabs: o pedido de app open tambem aceita "npa" (nao personalizado), como os outros formatos.
++        val requestBuilder = AdRequest.Builder()
++        if (npa) {
++            val extras = Bundle()
++            extras.putString("npa", "1")
++            requestBuilder.addNetworkExtrasBundle(AdMobAdapter::class.java, extras)
++        }
++        val request = requestBuilder.build()
+ 
+         // play-services-ads 24.x: orientation overload removed; SDK picks orientation from the activity.
+         AppOpenAd.load(
+diff --git a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
+index 8ab8c84..c36d61a 100644
+--- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
++++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
+@@ -44,6 +44,7 @@ class AppOpenAdPlugin {
+ 
+             manager.loadAd(
+                 appContext,
++                call.getBoolean("npa", false) ?: false,
+                 onLoaded = {
+                     lastPreparedAdId = adUnitId
+                     val adInfo = JSObject().apply {
