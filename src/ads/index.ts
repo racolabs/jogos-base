@@ -25,7 +25,8 @@ export {
   type PortalFeature,
   type PortalProfile,
 } from './portal.ts';
-export { AdsController, type AdsControllerOptions } from './controller.ts';
+export * from './signals.ts';
+export { adDecisionData, AdsController, type AdDecision, type AdsControllerOptions, type AppReturn, type RewardedUse } from './controller.ts';
 export { ADSENSE_SCRIPT, adSenseFromEnv, AdSenseProvider, type AdBreakConfig, type AdSenseOptions } from './adsense.ts';
 export {
   allowsPersonalization,

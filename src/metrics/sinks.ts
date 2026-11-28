@@ -63,9 +63,24 @@ export class HttpSink implements MetricsSink {
 /** Ingestor padrão do Analisa (protocolo v1). */
 export const ANALISA_ENDPOINT = 'https://function-bun-production-3339.up.railway.app/v1/i';
 
+/** Onde o jogo roda, para o painel separar site e app e ver a versão. Nada aqui identifica o jogador ou o aparelho. */
+export interface AnalisaContext {
+  /** Padrão: web. */
+  platform?: 'web' | 'android' | 'ios';
+  /** Padrão: web. Na casca dos apps: capacitor. */
+  framework?: string;
+  /** Pacote, versão e build do app (do plugin App do Capacitor). */
+  app?: { id?: string; version?: string; build?: string };
+}
+
 export interface AnalisaSinkOptions {
   /** Chave pública do app no painel do Analisa (pk_...). */
   siteKey: string;
+  /**
+   * Plataforma e versão do app. Pode ser uma função: a versão do app chega depois que o sink nasce,
+   * e o valor é lido a cada envio.
+   */
+  context?: AnalisaContext | (() => AnalisaContext);
   endpoint?: string;
   fetchFn?: typeof fetch;
   now?: () => number;
@@ -128,10 +143,20 @@ export class AnalisaSink implements MetricsSink {
     } catch {
       tz = undefined;
     }
+    const where = (typeof this.opts.context === 'function' ? this.opts.context() : this.opts.context) ?? {};
+    const app = where.app && Object.values(where.app).some((v) => v) ? where.app : undefined;
     return JSON.stringify({
       site_key: this.opts.siteKey,
       sent_at: this.now(),
-      context: { platform: 'web', framework: 'web', sdk: { name: 'jogos-base' }, locale: batch[0]?.lang === 'pt' ? 'pt-BR' : 'en', tz, screen },
+      context: {
+        platform: where.platform ?? 'web',
+        framework: where.framework ?? 'web',
+        ...(app ? { app } : {}),
+        sdk: { name: 'jogos-base' },
+        locale: batch[0]?.lang === 'pt' ? 'pt-BR' : 'en',
+        tz,
+        screen,
+      },
       batch: events,
     });
   }

@@ -74,6 +74,53 @@ describe('Metrics', () => {
     await expect(m.flush()).resolves.toBeUndefined();
     expect(m.pending).toBe(1);
   });
+
+  it('flush esvazia a fila inteira, lote por lote (na ida ao segundo plano pode não haver outra chance)', async () => {
+    const sink = new MemorySink();
+    sink.ok = false;
+    const m = make(sink, { batchSize: 3 });
+    for (let i = 0; i < 7; i++) m.track('setting', { i });
+    await m.flush();
+    expect(m.pending).toBe(7);
+    sink.ok = true;
+    await m.flush();
+    expect(sink.batches.map((b) => b.length)).toEqual([3, 3, 1]);
+    expect(m.pending).toBe(0);
+  });
+
+  it('evento que entra com um envio em andamento vai no mesmo flush, sem repetir nada', async () => {
+    let release: (ok: boolean) => void = () => {};
+    const sent: MetricsEvent[][] = [];
+    const slow: MetricsSink = {
+      send: (batch) => {
+        sent.push(batch);
+        return sent.length === 1 ? new Promise<boolean>((resolve) => (release = resolve)) : true;
+      },
+    };
+    const m = make(slow, { batchSize: 10 });
+    m.track('game_start');
+    const first = m.flush();
+    m.track('session_end');
+    const second = m.flush();
+    release(true);
+    await Promise.all([first, second]);
+    expect(sent.map((b) => b.map((e) => e.type))).toEqual([['game_start'], ['session_end']]);
+    expect(m.pending).toBe(0);
+  });
+
+  it('newSession troca o id da sessão só dos próximos eventos', async () => {
+    const sink = new MemorySink();
+    const m = make(sink, { batchSize: 10 });
+    m.track('session_end');
+    expect(m.newSession('s2')).toBe('s2');
+    m.track('session_start');
+    await m.flush();
+    expect(sink.batches.flat().map((e) => [e.type, e.sid])).toEqual([
+      ['session_end', 's1'],
+      ['session_start', 's2'],
+    ]);
+    expect(m.newSession()).not.toBe('s2');
+  });
 });
 
 describe('HttpSink', () => {
