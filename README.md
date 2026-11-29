@@ -5,7 +5,7 @@ Código comum dos jogos casuais, publicado como pacote versionado. Cada jogo dep
 | Módulo | O que faz |
 | --- | --- |
 | `ads` | Interface `AdProvider` com implementações trocáveis (AdMob, AdSense/H5, portais, sem anúncio), travas de intersticial e controle do premiado; `jogos-base/ads/guard` (`assertNoDirectAdSdk`) falha o teste do jogo que importar SDK de anúncio direto |
-| `config` | Configuração remota em JSON servida pelo próprio jogo, com sorteio de grupos para teste A/B |
+| `config` | Configuração remota em JSON servida pelo próprio jogo, com sorteio de grupos para teste A/B. No app, lida do site do jogo, com o arquivo do pacote como reserva (`appConfigSource`, em `app`) |
 | `metrics` | Eventos sem cookie (sessão, partida, anúncio, compra) |
 | `i18n` | Português e inglês, idioma pela URL (`/pt`, `/en`) |
 | `seo` | Páginas pré-renderizadas por variação e idioma, `hreflang`, sitemap, dados estruturados, imagem de compartilhamento ([docs/seo.md](docs/seo.md)) |

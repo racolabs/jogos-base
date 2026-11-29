@@ -5,8 +5,11 @@
  * Formato do JSON:
  * {
  *   "values": { "gapSec": 180 },
- *   "experiments": [{ "id": "gap-2026-11", "onlyNewPlayers": true, "groups": { "a": { "gapSec": 180 }, "b": { "gapSec": 120 } } }]
+ *   "experiments": [{ "id": "gap-2026-11", "onlyNewPlayers": true, "groups": { "a": { "gapSec": 180 }, "b": { "gapSec": 120 } } }],
+ *   "play": { "dobra": "app.racolabs.dobra" }
  * }
+ * `play` é opcional e não é lido aqui: são as fichas na Google Play que o app oferece em "Mais jogos"
+ * (`applyStoreLinks`, em `jogos-base/ui`).
  */
 export type ConfigValue = number | boolean | string;
 export type ConfigValues = Record<string, ConfigValue>;
@@ -84,17 +87,26 @@ export function resolveConfig<T extends ConfigValues>(defaults: T, raw: unknown,
   return { values, groups };
 }
 
+export interface LoadedConfig<T extends ConfigValues> extends ResolvedConfig<T> {
+  /**
+   * O JSON como veio da fonte, para quem lê outra seção do mesmo arquivo (ex.: `play`, as fichas na
+   * Google Play, lida por `applyStoreLinks` em `jogos-base/ui`). Ausente quando a fonte falhou.
+   * Não é validado aqui: quem lê confere o formato.
+   */
+  raw?: unknown;
+}
+
 /** Carrega e resolve. Nunca rejeita: sem rede ou com JSON inválido, devolve os padrões. */
 export async function loadConfig<T extends ConfigValues>(
   defaults: T,
   source: ConfigSource,
   opts: ResolveOptions<T>,
-): Promise<ResolvedConfig<T>> {
+): Promise<LoadedConfig<T>> {
   let raw: unknown;
   try {
     raw = await source.load();
   } catch {
     return { values: { ...defaults }, groups: {} };
   }
-  return resolveConfig(defaults, raw, opts);
+  return { ...resolveConfig(defaults, raw, opts), raw };
 }

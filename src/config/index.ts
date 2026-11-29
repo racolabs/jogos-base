@@ -1,2 +1,2 @@
 export * from './config.ts';
-export { HttpConfigSource, StaticConfigSource } from './sources.ts';
+export { FallbackConfigSource, HttpConfigSource, StaticConfigSource } from './sources.ts';

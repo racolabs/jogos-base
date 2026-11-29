@@ -100,6 +100,32 @@ A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.
 - **Sem ID de publicidade**: o manifesto remove a permissão `com.google.android.gms.permission.AD_ID` (anúncio não personalizado e idade desconhecida).
 - Versões do SDK de anúncio fixas em `android/variables.gradle` (o plugin viria com faixas abertas).
 
+## Mudar sem publicar versão nova
+
+Dentro do app a página vem do pacote, então o `/config.json` local é o do dia do build. Por isso o jogo, no app, busca primeiro o `config.json` **no site dele** (`loadAppConfig`, em `jogos-base/app`). A resposta fica guardada no aparelho: se o site não responder (sem rede, lento, fora do ar), vale a última resposta guardada, e só quem nunca falou com o site usa o arquivo do pacote. Editar esse arquivo e subir o site muda o app já instalado, na abertura seguinte:
+
+| O quê | Onde no `config.json` |
+| --- | --- |
+| Frequência e limites de anúncio (intervalo, por sessão, por dia, app open) | `values`, dentro das faixas de `AD_LIMITS` |
+| Teste A/B desses números | `experiments` |
+| Quais jogos aparecem em "Mais jogos" e a ficha de cada um na Play | `play`: `{ "dobra": "app.racolabs.dobra", ... }` |
+
+Regras de `play`: quando a seção existe, ela é a lista inteira (jogo fora dela some do app); sem a seção, vale o `playId` embutido na base. Só aceita jogo que já está no catálogo da base, e o pacote tem de ser exatamente `app.racolabs.<id do jogo>` (a Play não reserva prefixo para ninguém; pacote em outro formato exige versão nova da base).
+
+**Anúncio de abertura**: ele é decidido no instante em que o app abre, antes de o site responder, com a última resposta guardada. Então uma mudança em `appOpenPerDay`, `appOpenAwaySec` ou `appOpenWaitSec` vale, para cada jogador, a partir da **segunda** abertura depois da mudança. Intersticial, premiado e a lista de jogos valem já na primeira.
+
+Para funcionar, o site tem de liberar a leitura de outra origem nesse arquivo (o app roda em `https://localhost`). No `Caddyfile` do jogo:
+
+```
+@config path /config.json
+header @config Access-Control-Allow-Origin "*"
+header @config Cache-Control "no-cache"
+```
+
+**Continua exigindo versão nova**: jogo que ainda não está no catálogo da base (nome e miniatura são código), ids do AdMob, permissões, ícone, nome e qualquer mudança no jogo em si.
+
+O mesmo arquivo serve o site e o app: mudar `values` vale para os dois.
+
 ## Estrutura
 
 ```

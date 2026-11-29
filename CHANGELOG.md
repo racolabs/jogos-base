@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.19.0
+
+Configuração remota de verdade dentro do app: número de anúncio e a lista de "Mais jogos" mudam sem publicar versão nova.
+
+- **O problema**: no app a página vem do pacote, então o `/config.json` que o jogo lia era o arquivo do dia do build. Afinar a frequência de anúncio ou incluir um jogo em "Mais jogos" pedia APK novo.
+- **`loadAppConfig(defaults, { site, local, ... }, apply)`** (`jogos-base/app`): no navegador, o `config.json` do próprio site, como antes. No app, primeiro o `config.json` do site do jogo pela rede; sem resposta (sem rede, tempo esgotado, site fora do ar, leitura bloqueada, resposta que não é JSON), a última resposta do site guardada no aparelho; e, para quem nunca falou com o site, o arquivo do pacote. Sem cookie nem identificador no pedido. `appConfigSource` é a mesma ordem como `ConfigSource`.
+- **A cópia guardada é aplicada na hora**, antes de a rede responder: o anúncio de abertura, que é decidido no instante em que o app abre, sai com o que o site mandou da última vez (antes saía sempre com os padrões embutidos). Mudança em `appOpenPerDay`, `appOpenAwaySec` ou `appOpenWaitSec` vale, por jogador, a partir da segunda abertura; o resto vale já na primeira. O jogo chama `loadAppConfig` antes de `session.start()`.
+- **`FallbackConfigSource`** (`jogos-base/config`): tenta as fontes na ordem e fica com a primeira que devolver um objeto.
+- **`loadConfig` devolve `raw`**: o JSON como veio, para quem lê outra seção do mesmo arquivo. Ausente quando a fonte falhou.
+- **Fichas da Play pela configuração** (`jogos-base/ui`): `applyStoreLinks(cfg.raw)` lê a seção `play` (`{ "sudoku": "app.racolabs.sudoku" }`). Quando a seção existe, ela é a lista inteira do app (jogo fora dela some de "Mais jogos"); sem ela, vale o `playId` embutido em `GAMES`. Só aceita jogo do catálogo com o pacote exato daquele jogo (`app.racolabs.<id>`): a Play não reserva prefixo, então qualquer coisa mais frouxa deixaria um arquivo adulterado apontar para o app de outra pessoa. `MoreGames` se refaz quando a lista chega; `playUrl` usa a mesma lista. No navegador e na casca Windows nada muda.
+- Os valores de `values` continuam passando por `AD_LIMITS`: o que vier fora da faixa é ignorado.
+- **Para o jogo adotar**: trocar o `loadConfig(AD_DEFAULTS, new HttpConfigSource('/config.json'), ...)` por `loadAppConfig` (antes de `session.start()`), chamar `applyStoreLinks(cfg.raw)` e, no `Caddyfile`, mandar `Access-Control-Allow-Origin "*"` no `/config.json` (o app roda em `https://localhost`). Sem o cabeçalho o app segue funcionando com o arquivo do pacote. Passo a passo em `shell/README.md`.
+- Continua exigindo versão nova: jogo que ainda não está no catálogo (nome e miniatura são código), ids do AdMob e permissões.
+
 ## 0.18.0
 
 AdMob no app, atrás do `AdProvider`, e "outros jogos" abrindo a loja dentro do app. (#33)
