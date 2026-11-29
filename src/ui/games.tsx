@@ -2,7 +2,7 @@
  * Catálogo dos jogos da RacoLabs e a faixa "Mais jogos" do início: cada jogo mostra os outros.
  * Jogo novo entra aqui uma vez e aparece em todos (depois de atualizar o jogos-base em cada um).
  */
-import type { CSSProperties, ReactNode } from 'react';
+import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { portalBlocks } from '../ads/portal.ts';
 import { appLinkProps } from './applink.ts';
 import { browserEnv, isAndroidShell, type InstallEnv } from './install.tsx';
@@ -19,6 +19,7 @@ export interface GameInfo {
    * Pacote do app na Google Play (o `appId` de `shell/games.json`). Só para jogo que tem ficha na Play, ou que
    * vai para lá na mesma leva: na casca Android o link abre a ficha, e o jogo sem `playId` some da lista
    * (nunca cai no site em silêncio).
+   * É a lista que vale enquanto a configuração remota não trouxer a seção `play` (ver `applyStoreLinks`).
    */
   playId?: string;
 }
@@ -29,6 +30,58 @@ export const GAMES: readonly GameInfo[] = [
   { id: 'sudoku', url: 'https://sudoku.racolabs.app', name: { pt: 'Sudoku', en: 'Sudoku' }, storeId: '9NZ0HS8MVCMR' },
   { id: 'mahjong', url: 'https://mahjong.racolabs.app', name: { pt: 'Mahjong', en: 'Mahjong' }, storeId: '9NZ2RT13G29P' },
 ];
+
+/**
+ * Fichas na Google Play vindas da configuração remota (seção `play` do `config.json`), para incluir ou tirar
+ * um jogo de "Mais jogos" do app sem publicar versão nova:
+ *
+ *   "play": { "dobra": "app.racolabs.dobra", "paciencia": "app.racolabs.paciencia", "sudoku": "app.racolabs.sudoku" }
+ *
+ * Quando a seção existe, ela é a lista inteira: jogo que não está nela não aparece no app. Sem a seção
+ * (ou sem rede e sem ela no arquivo do pacote), vale o `playId` embutido em `GAMES`.
+ * Só entra jogo que já está no catálogo (nome, miniatura e site continuam vindo da base) e pacote do
+ * estúdio (`app.racolabs.*`): uma configuração adulterada não consegue apontar para o app de outra pessoa.
+ */
+const PLAY_ID = /^app\.racolabs\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
+
+/** null: vale a lista embutida. */
+let remotePlayIds: ReadonlyMap<string, string> | null = null;
+const playListeners = new Set<() => void>();
+
+/** Lê a seção `play` de um `config.json`. Devolve null quando a seção não existe ou não é um objeto. */
+export function parsePlayIds(config: unknown): Map<string, string> | null {
+  const play = typeof config === 'object' && config !== null ? (config as { play?: unknown }).play : undefined;
+  if (typeof play !== 'object' || play === null || Array.isArray(play)) return null;
+  const ids = new Map<string, string>();
+  for (const game of GAMES) {
+    const id = (play as Record<string, unknown>)[game.id];
+    if (typeof id === 'string' && PLAY_ID.test(id)) ids.set(game.id, id);
+  }
+  return ids;
+}
+
+/**
+ * Aplica as fichas da Play da configuração carregada (`loadConfig(...).raw`). Chamar de novo troca a lista;
+ * configuração sem a seção `play` (ou `null`) volta para a lista embutida.
+ */
+export function applyStoreLinks(config: unknown): void {
+  const next = parsePlayIds(config);
+  const key = (ids: ReadonlyMap<string, string> | null) => (ids ? JSON.stringify([...ids]) : null);
+  if (key(next) === key(remotePlayIds)) return; // nada mudou: ninguém precisa se refazer
+  remotePlayIds = next;
+  for (const listener of playListeners) listener();
+}
+
+/** Pacote do jogo na Google Play, pela configuração remota quando ela traz a lista, senão pelo catálogo. */
+export function playIdOf(game: GameInfo): string | undefined {
+  return remotePlayIds ? remotePlayIds.get(game.id) : game.playId;
+}
+
+const subscribePlay = (listener: () => void) => {
+  playListeners.add(listener);
+  return () => void playListeners.delete(listener);
+};
+const playSnapshot = () => remotePlayIds;
 
 /** Miniatura de cada jogo, desenhada aqui (sem imagem de outro site: a CSP só aceita o próprio). As cores são do próprio jogo. */
 function Art({ id }: { id: string }): ReactNode {
@@ -84,8 +137,10 @@ export function MoreGames({ lang, current, onOpen, env = browserEnv() }: { lang:
   // Portais (CrazyGames) não aceitam divulgação de outros jogos: a faixa some sem o jogo mudar.
   if (portalBlocks('crossPromo')) return null;
   // No app Android o link vai para a ficha na Play: jogo que ainda não tem ficha não aparece.
+  // A lista de fichas pode chegar depois, com a configuração remota: a faixa se refaz quando ela muda.
+  useSyncExternalStore(subscribePlay, playSnapshot, playSnapshot);
   const inPlay = isAndroidShell(env);
-  const others = GAMES.filter((g) => g.id !== current && (!inPlay || g.playId));
+  const others = GAMES.filter((g) => g.id !== current && (!inPlay || playIdOf(g)));
   if (others.length === 0) return null;
   return (
     <nav className="rl-more" aria-label={TEXT[lang].title}>
