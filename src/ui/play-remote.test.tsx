@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { activatePortal, CRAZYGAMES_PROFILE } from '../ads/portal.ts';
 import { playUrl } from './applink.ts';
 import { applyStoreLinks, GAMES, MoreGames, parsePlayIds, playIdOf } from './games.tsx';
 import type { InstallEnv } from './install.tsx';
@@ -56,6 +57,28 @@ describe('fichas da Play pela configuração remota', () => {
     expect(names()).toEqual(['Paciência', 'Mahjong']);
     act(() => applyStoreLinks(null));
     expect(names()).toEqual(['Paciência']);
+  });
+
+  it('o pacote tem de ser o do próprio jogo: nem outro jogo do estúdio, nem pacote inventado no mesmo prefixo', () => {
+    const ids = parsePlayIds({ play: { dobra: 'app.racolabs.paciencia', sudoku: 'app.racolabs.qualquer_coisa', mahjong: 'app.racolabs.mahjong.pro', paciencia: 'app.racolabs.paciencia' } });
+    expect(ids && [...ids]).toEqual([['paciencia', 'app.racolabs.paciencia']]);
+    applyStoreLinks({ play: { sudoku: 'app.racolabs.qualquer_coisa' } });
+    expect(playUrl('https://sudoku.racolabs.app/pt/')).toBeNull();
+  });
+
+  it('com o portal ligado e desligado na mesma tela, a faixa some e volta sem erro', () => {
+    const view = render(<MoreGames lang="pt" current="dobra" env={SHELL} />);
+    expect(names()).toEqual(['Paciência']);
+    activatePortal(CRAZYGAMES_PROFILE);
+    try {
+      view.rerender(<MoreGames lang="pt" current="dobra" env={SHELL} />);
+      expect(document.querySelector('nav')).toBeNull();
+    } finally {
+      activatePortal(null);
+    }
+    view.rerender(<MoreGames lang="pt" current="dobra" env={SHELL} />);
+    act(() => applyStoreLinks({ play: { paciencia: 'app.racolabs.paciencia', sudoku: 'app.racolabs.sudoku' } }));
+    expect(names()).toEqual(['Paciência', 'Sudoku']);
   });
 
   it('recusa jogo fora do catálogo, pacote de fora do estúdio e valor malformado', () => {

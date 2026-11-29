@@ -25,7 +25,11 @@ describe('games.json', () => {
     expect(findGame(games, 'paciencia')).toMatchObject({ appId: 'app.racolabs.paciencia', nome: 'Paciência' });
   });
   it('o pacote de cada jogo é o mesmo que o catálogo da base usa para o link da Google Play', () => {
-    for (const game of parseGames(table())) expect(GAMES.find((g) => g.id === game.id)?.playId, game.id).toBe(game.appId);
+    for (const game of parseGames(table())) {
+      expect(GAMES.find((g) => g.id === game.id)?.playId, game.id).toBe(game.appId);
+      // A seção `play` da configuração remota só aceita este formato (ver `parsePlayIds`): pacote fora dele não ganha link.
+      expect(game.appId, game.id).toBe(`app.racolabs.${game.id}`);
+    }
   });
   it('jogo fora da tabela diz quais existem', () => {
     expect(() => findGame(parseGames(table()), 'xadrez')).toThrow(/fora da tabela.*dobra/);
