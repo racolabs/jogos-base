@@ -31,7 +31,7 @@ import { appConfigSource } from 'jogos-base/app';
 import { loadConfig } from 'jogos-base/config';
 import { applyStoreLinks } from 'jogos-base/ui';
 
-void loadConfig(AD_DEFAULTS, appConfigSource({ site: 'https://dobra.racolabs.app' }), { playerId: pid, isNewPlayer, limits: AD_LIMITS }).then((cfg) => {
+void loadConfig(AD_DEFAULTS, appConfigSource({ site: 'https://dobra.racolabs.app', local: '/config.json' }), { playerId: pid, isNewPlayer, limits: AD_LIMITS }).then((cfg) => {
   ads.setConfig(cfg.values);
   metrics.setGroups(cfg.groups);
   applyStoreLinks(cfg.raw); // seção `play`: as fichas na Google Play que "Mais jogos" oferece no app
@@ -47,7 +47,7 @@ void loadConfig(AD_DEFAULTS, appConfigSource({ site: 'https://dobra.racolabs.app
 | `capacitorOf()`, `platformOf()`, `loadAppInfo()` | `web`, `android` ou `ios`; pacote, versão e build pelo plugin App. Nunca rejeita |
 | `appLifecycle()` | a ponte: `capacitorLifecycle` (`appStateChange`) na casca, `documentLifecycle` (`visibilitychange`) no navegador, `NO_LIFECYCLE` sem página. `FakeLifecycle` para testes |
 | `AppSession` | abre a sessão, registra `session_start`/`session_end`, envia a fila na ida ao segundo plano, decide sessão nova na volta |
-| `appConfigSource({ site })` | de onde vem o `config.json`: no navegador, o do próprio site; no app, o do site do jogo pela rede e, sem resposta, o que veio no pacote. É o que deixa mudar número de anúncio e a lista de "Mais jogos" sem versão nova (ver [`shell/README.md`](../../shell/README.md)) |
+| `appConfigSource({ site, local })` | de onde vem o `config.json`: no navegador, o do próprio site; no app, o do site do jogo pela rede e, sem resposta, o que veio no pacote. É o que deixa mudar número de anúncio e a lista de "Mais jogos" sem versão nova (ver [`shell/README.md`](../../shell/README.md)) |
 | `analisaContext(info)` | o `context` do `AnalisaSink`: `platform`, `framework: 'capacitor'` e `app: { id, version, build }` |
 
 ## Sinais e para que decisão cada um serve

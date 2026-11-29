@@ -18,8 +18,12 @@ import { platformOf, type AppPlatform } from './platform.ts';
 export interface AppConfigSourceOptions {
   /** Site público do jogo, com https (ex.: `https://dobra.racolabs.app`). */
   site: string;
-  /** Caminho do arquivo servido junto com a página. Padrão: `/config.json`. */
-  local?: string;
+  /**
+   * Caminho do arquivo servido junto com a página (no site do Dobra, a raiz; no pacote de portal da
+   * Paciência, relativo). Sem padrão de propósito: um caminho absoluto fixo aqui iria para o pacote de
+   * todo jogo, e o validador dos portais reprova caminho absoluto.
+   */
+  local: string;
   /** Padrão: a plataforma em que o jogo está rodando. */
   platform?: AppPlatform;
   /** Quanto esperar o site antes de usar o arquivo do pacote. Padrão: 3000 ms. */
@@ -39,7 +43,7 @@ export function remoteConfigUrl(site: string): string | null {
 }
 
 /** A fonte da configuração: no navegador, o arquivo do site; no app, o site e depois o arquivo do pacote. */
-export function appConfigSource({ site, local = '/config.json', platform = platformOf(), timeoutMs = 3000, fetchFn }: AppConfigSourceOptions): ConfigSource {
+export function appConfigSource({ site, local, platform = platformOf(), timeoutMs = 3000, fetchFn }: AppConfigSourceOptions): ConfigSource {
   const bundled = new HttpConfigSource(local, timeoutMs, fetchFn);
   const remote = platform === 'web' ? null : remoteConfigUrl(site);
   return remote ? new FallbackConfigSource([new HttpConfigSource(remote, timeoutMs, fetchFn), bundled]) : bundled;

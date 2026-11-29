@@ -35,7 +35,7 @@ describe('remoteConfigUrl', () => {
 describe('appConfigSource', () => {
   it('no navegador lê só o arquivo do próprio site', async () => {
     const { calls, fetchFn } = fakeFetch({ '/config.json': () => json({ values: { gapSec: 200 } }) });
-    expect(await appConfigSource({ site: SITE, platform: 'web', fetchFn }).load()).toEqual({ values: { gapSec: 200 } });
+    expect(await appConfigSource({ site: SITE, local: '/config.json', platform: 'web', fetchFn }).load()).toEqual({ values: { gapSec: 200 } });
     expect(calls.map((c) => c.url)).toEqual(['/config.json']);
   });
 
@@ -44,21 +44,21 @@ describe('appConfigSource', () => {
       [REMOTE]: () => json({ values: { gapSec: 240 } }),
       '/config.json': () => json({ values: { gapSec: 120 } }),
     });
-    expect(await appConfigSource({ site: SITE, platform: 'android', fetchFn }).load()).toEqual({ values: { gapSec: 240 } });
+    expect(await appConfigSource({ site: SITE, local: '/config.json', platform: 'android', fetchFn }).load()).toEqual({ values: { gapSec: 240 } });
     expect(calls.map((c) => c.url)).toEqual([REMOTE]);
     expect(calls[0]?.init?.credentials).toBe('omit');
   });
 
   it('no app sem rede (ou com o site bloqueando a leitura), cai no arquivo do pacote', async () => {
     const { calls, fetchFn } = fakeFetch({ '/config.json': () => json({ values: { gapSec: 120 } }) });
-    expect(await appConfigSource({ site: SITE, platform: 'android', fetchFn }).load()).toEqual({ values: { gapSec: 120 } });
+    expect(await appConfigSource({ site: SITE, local: '/config.json', platform: 'android', fetchFn }).load()).toEqual({ values: { gapSec: 120 } });
     expect(calls.map((c) => c.url)).toEqual([REMOTE, '/config.json']);
   });
 
   it('site respondendo erro ou página que não é JSON também cai no arquivo do pacote', async () => {
     for (const broken of [() => json({}, 503), () => new Response('<html>manutenção</html>', { status: 200 })]) {
       const { fetchFn } = fakeFetch({ [REMOTE]: broken, '/config.json': () => json({ values: { gapSec: 120 } }) });
-      expect(await appConfigSource({ site: SITE, platform: 'android', fetchFn }).load()).toEqual({ values: { gapSec: 120 } });
+      expect(await appConfigSource({ site: SITE, local: '/config.json', platform: 'android', fetchFn }).load()).toEqual({ values: { gapSec: 120 } });
     }
   });
 
@@ -70,7 +70,7 @@ describe('appConfigSource', () => {
       if (String(url) !== REMOTE) return Promise.resolve(json({ values: { gapSec: 120 } }));
       return Promise.race([never(), new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('abortado'))))]);
     };
-    expect(await appConfigSource({ site: SITE, platform: 'android', timeoutMs: 20, fetchFn }).load()).toEqual({ values: { gapSec: 120 } });
+    expect(await appConfigSource({ site: SITE, local: '/config.json', platform: 'android', timeoutMs: 20, fetchFn }).load()).toEqual({ values: { gapSec: 120 } });
     expect(calls).toEqual([REMOTE, '/config.json']);
   });
 
@@ -82,7 +82,7 @@ describe('appConfigSource', () => {
 
   it('com o site e o pacote fora, loadConfig segue com os padrões embutidos', async () => {
     const { fetchFn } = fakeFetch({});
-    const cfg = await loadConfig(AD_DEFAULTS, appConfigSource({ site: SITE, platform: 'android', fetchFn }), { playerId: 'p', limits: AD_LIMITS });
+    const cfg = await loadConfig(AD_DEFAULTS, appConfigSource({ site: SITE, local: '/config.json', platform: 'android', fetchFn }), { playerId: 'p', limits: AD_LIMITS });
     expect(cfg.values).toEqual(AD_DEFAULTS);
     expect(cfg.raw).toBeUndefined();
   });
@@ -90,7 +90,7 @@ describe('appConfigSource', () => {
   it('o que o site manda passa pelas mesmas faixas: número fora do limite não entra', async () => {
     const absurd = { values: { gapSec: 1, appOpenPerDay: 99 } };
     const { fetchFn } = fakeFetch({ [REMOTE]: () => json(absurd) });
-    const cfg = await loadConfig(AD_DEFAULTS, appConfigSource({ site: SITE, platform: 'android', fetchFn }), { playerId: 'p', limits: AD_LIMITS });
+    const cfg = await loadConfig(AD_DEFAULTS, appConfigSource({ site: SITE, local: '/config.json', platform: 'android', fetchFn }), { playerId: 'p', limits: AD_LIMITS });
     expect(cfg.values).toEqual(AD_DEFAULTS);
   });
 });
