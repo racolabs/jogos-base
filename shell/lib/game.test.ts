@@ -29,7 +29,11 @@ describe('games.json', () => {
   });
   it('o pacote de cada jogo é o mesmo que o catálogo da base usa para o link da Google Play', () => {
     for (const game of parseGames(table())) {
-      expect(GAMES.find((g) => g.id === game.id)?.playId, game.id).toBe(game.appId);
+      const noCatalogo = GAMES.find((g) => g.id === game.id);
+      expect(noCatalogo, game.id).toBeDefined();
+      // O pacote embutido no catálogo só existe para quem já tinha ficha quando a base saiu; os outros jogos entram em
+      // "Mais jogos" pela seção `play` da configuração remota. Quando existe, tem de ser o da tabela.
+      if (noCatalogo?.playId) expect(noCatalogo.playId, game.id).toBe(game.appId);
       // A seção `play` da configuração remota só aceita este formato (ver `parsePlayIds`): pacote fora dele não ganha link.
       expect(game.appId, game.id).toBe(`app.racolabs.${game.id}`);
     }
