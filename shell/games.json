@@ -22,6 +22,28 @@
       "icone": "icon-512.png",
       "corDoIcone": "#1E5A4C",
       "orientacao": "portrait"
+    },
+    {
+      "id": "sudoku",
+      "repo": "sudoku",
+      "appId": "app.racolabs.sudoku",
+      "nome": "Sudoku",
+      "cor": "#F3F1EA",
+      "corEscura": "#121520",
+      "icone": "icon-512.png",
+      "corDoIcone": "#F3F1EA",
+      "orientacao": "portrait"
+    },
+    {
+      "id": "mahjong",
+      "repo": "mahjong",
+      "appId": "app.racolabs.mahjong",
+      "nome": "Mahjong",
+      "cor": "#EEF3F0",
+      "corEscura": "#0F1715",
+      "icone": "icon-512.png",
+      "corDoIcone": "#165B57",
+      "orientacao": "portrait"
     }
   ]
 }

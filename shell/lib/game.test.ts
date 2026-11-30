@@ -23,6 +23,9 @@ describe('games.json', () => {
     expect(games.map((g) => g.id)).toEqual(expect.arrayContaining(['dobra', 'paciencia']));
     expect(findGame(games, 'dobra').appId).toBe('app.racolabs.dobra');
     expect(findGame(games, 'paciencia')).toMatchObject({ appId: 'app.racolabs.paciencia', nome: 'Paciência' });
+    expect(findGame(games, 'sudoku')).toMatchObject({ appId: 'app.racolabs.sudoku', nome: 'Sudoku' });
+    expect(findGame(games, 'mahjong')).toMatchObject({ appId: 'app.racolabs.mahjong', nome: 'Mahjong' });
+    expect(new Set(games.map((g) => g.appId)).size).toBe(games.length);
   });
   it('o pacote de cada jogo é o mesmo que o catálogo da base usa para o link da Google Play', () => {
     for (const game of parseGames(table())) {

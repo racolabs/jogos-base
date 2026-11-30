@@ -71,7 +71,7 @@ No Windows, se o Gradle falhar com `Unable to establish loopback connection` (o 
 
 | Campo | O que é |
 | --- | --- |
-| `id` | id do jogo no estúdio (`dobra`, `paciencia`) |
+| `id` | id do jogo no estúdio (`dobra`, `paciencia`, `sudoku`, `mahjong`) |
 | `repo` | pasta irmã do `jogos-base` com o repositório do jogo |
 | `appId` | `applicationId` no Android (e bundle id no iOS, quando houver). **Não muda depois da primeira publicação** |
 | `nome` | o que aparece embaixo do ícone |
