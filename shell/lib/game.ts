@@ -98,7 +98,72 @@ export function capacitorConfig(game: ShellGame): Record<string, unknown> {
     appName: game.nome,
     webDir: 'www',
     android: { appendUserAgent: USER_AGENT_SUFFIX, allowMixedContent: false },
+    // iOS sem AdMob por enquanto: o plugin de anúncio nem entra no app (sem ids de iOS, sem ATT, sem dado de anúncio).
+    ios: { appendUserAgent: IOS_USER_AGENT_SUFFIX, includePlugins: [...IOS_PLUGINS] },
   };
+}
+
+// --- iOS -------------------------------------------------------------------------------------------
+
+/** O que a casca iOS acrescenta ao user agent (como RacoLabsAndroid/1 e RacoLabsWindows/1). */
+export const IOS_USER_AGENT_SUFFIX = 'RacoLabsIOS/1';
+/** Plugins que entram no app iOS. O de AdMob fica de fora até haver ids de iOS. */
+export const IOS_PLUGINS = ['@capacitor/app'] as const;
+/** Time da Apple (Team ID): 10 letras maiúsculas ou dígitos. */
+const TEAM = /^[A-Z0-9]{10}$/;
+
+/**
+ * ios/App/game.xcconfig: bundle id, nome, versão e time do jogo da vez. O CFBundleVersion é o build (inteiro,
+ * só cresce na App Store Connect para a mesma versão). Só iPhone (TARGETED_DEVICE_FAMILY 1): o jogo é retrato.
+ */
+export function gameXcconfig(game: ShellGame, version: { name: string; build: number }, team: string): string {
+  if (!TEAM.test(team)) throw new Error(`Time da Apple '${team}' inválido (10 letras maiúsculas ou dígitos).`);
+  if (!Number.isInteger(version.build) || version.build < 1) throw new Error(`Build ${version.build} inválido: inteiro a partir de 1.`);
+  if (game.orientacao !== 'portrait') throw new Error(`'${game.id}': a casca iOS só tem retrato (orientacao '${game.orientacao}').`);
+  if (/[\n"$]/.test(game.nome)) throw new Error(`'${game.id}': o nome não pode ter aspas, \\ ou $ no xcconfig.`);
+  return [
+    `// Gerado por shell/build-ios.ts para '${game.id}'. Não edite: mude shell/games.json.`,
+    `PRODUCT_BUNDLE_IDENTIFIER = ${game.appId}`,
+    `RL_APP_NAME = ${game.nome}`,
+    `MARKETING_VERSION = ${version.name}`,
+    `CURRENT_PROJECT_VERSION = ${version.build}`,
+    `DEVELOPMENT_TEAM = ${team}`,
+    'TARGETED_DEVICE_FAMILY = 1',
+    'CAPACITOR_DEBUG[config=Debug] = true',
+    'CAPACITOR_DEBUG[config=Release] = false',
+    '',
+  ].join('\n');
+}
+
+const srgb = (hex: string): Record<string, string> => ({
+  red: `0x${hex.slice(1, 3).toUpperCase()}`,
+  green: `0x${hex.slice(3, 5).toUpperCase()}`,
+  blue: `0x${hex.slice(5, 7).toUpperCase()}`,
+  alpha: '1.000',
+});
+
+/** Assets.xcassets/RLBackground.colorset/Contents.json: o fundo do jogo nos temas claro e escuro. */
+export function backgroundColorset(game: ShellGame): string {
+  const color = (hex: string) => ({ 'color-space': 'srgb', components: srgb(hex) });
+  return `${JSON.stringify(
+    {
+      colors: [
+        { idiom: 'universal', color: color(game.cor) },
+        { idiom: 'universal', appearances: [{ appearance: 'luminosity', value: 'dark' }], color: color(game.corEscura) },
+      ],
+      info: { author: 'xcode', version: 1 },
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** Nome do PNG de 1024 px do ícone dentro de AppIcon.appiconset. */
+export const IOS_ICON_FILE = 'AppIcon-1024.png';
+
+/** Assets.xcassets/AppIcon.appiconset/Contents.json: um PNG de 1024 px, sem transparência (a App Store recusa alfa). */
+export function appIconContents(): string {
+  return `${JSON.stringify({ images: [{ filename: IOS_ICON_FILE, idiom: 'universal', platform: 'ios', size: '1024x1024' }], info: { author: 'xcode', version: 1 } }, null, 2)}\n`;
 }
 
 const xml = (text: string): string =>

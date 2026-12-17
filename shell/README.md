@@ -1,6 +1,6 @@
 # shell: a casca Capacitor dos jogos
 
-Um projeto Capacitor (Android hoje) para todos os jogos RacoLabs. O jogo da vez entra pela tabela [`games.json`](games.json): mudam o pacote, o nome, o ícone, as cores e a pasta do build web. Nenhuma linha de código nativo muda de um jogo para outro. Issue: [racolabs/jogos-base#32](https://github.com/racolabs/jogos-base/issues/32).
+Um projeto Capacitor (Android e iOS) para todos os jogos RacoLabs. O jogo da vez entra pela tabela [`games.json`](games.json): mudam o pacote, o nome, o ícone, as cores e a pasta do build web. Nenhuma linha de código nativo muda de um jogo para outro. Issue: [racolabs/jogos-base#32](https://github.com/racolabs/jogos-base/issues/32).
 
 Esta pasta não vai para os jogos: o `files` do `package.json` da base só publica `src` e `lib`.
 
@@ -142,7 +142,20 @@ Testes: `pnpm test` na raiz da base cobre `lib\game.ts`; `gradlew testDebugUnitT
 
 ## iOS
 
-Não há projeto iOS ainda. A tabela, o `build.ts` até o passo 4 e o código do jogo não dependem de Android; quando o escopo for confirmado, `npx cap add ios` cria `ios\` ao lado de `android\` e o `appId` da tabela vira o bundle id.
+Projeto em `ios/` (Capacitor 8 com Swift Package Manager), o mesmo para todos os jogos, como o `android/`. Só num Mac com Xcode:
+
+```bash
+cd shell
+node build-ios.ts dobra --run                                   # simulador (debug), instala e abre no simulador ligado
+RL_APPLE_TEAM=<TEAMID> node build-ios.ts dobra --archive          # .ipa da App Store em artefatos/dobra/
+RL_APPLE_TEAM=<TEAMID> node build-ios.ts dobra --archive --upload # envia o build à App Store Connect (TestFlight)
+```
+
+- O jogo da vez entra por `ios/App/game.xcconfig` (bundle id = `appId`, nome, versão, build e time), `AppIcon.appiconset` (o ícone da tabela ampliado para 1024 px, sem alfa) e `RLBackground.colorset` (fundo claro e escuro, também na abertura). Os três são gerados e ficam fora do git.
+- **Sem anúncio no iOS por enquanto**: o build web sai sem nenhuma variável de AdMob/AdSense e o plugin de AdMob nem entra no app (`ios.includePlugins`). Sem ATT nem dado de anúncio na ficha de privacidade.
+- `RacoLabsViewController.swift`: páginas de pasta (`/pt/privacidade/`) com a mesma regra do `PaginaDePasta` do Android; `navigator.standalone = true` (o jogo não oferece "Adicionar à Tela de Início" dentro do app); `RacoLabsIOS/1` no user agent.
+- Só iPhone e só retrato (`orientacao: any` é recusado). O `CFBundleVersion` é o `versionCode` da versão; para enviar de novo a mesma versão, passe `--build <n>` maior.
+- Assinatura automática do Xcode (`-allowProvisioningUpdates`): a conta do time precisa estar em Xcode > Settings > Accounts.
 
 ## Fora daqui
 

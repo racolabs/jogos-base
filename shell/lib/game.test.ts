@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../../src/ui/games.tsx';
+import { IOS_PLUGINS, appIconContents, backgroundColorset, gameXcconfig } from './game.ts';
 import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, SIGNING_VARS, adMobBuild, artifactName, capacitorConfig, certSha256, mergeEnv, missingAdMobUnits, realAdMobIds, signingFromEnv, withoutSigning, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
@@ -178,5 +179,35 @@ describe('o dist dentro do app', () => {
   it('o texto "Sobre o jogo" do site não vai para baixo do jogo no app', () => {
     const html = '<body>\n<div id="root"></div>\n<section class="rl-about" data-seo="about" aria-labelledby="rl-about-title"><h2 id="rl-about-title">Sobre</h2><h3>Como jogar</h3><p>Texto.</p></section>\n<script type="module" src="/assets/a.js"></script>\n</body>';
     expect(htmlForApp(html)).toBe('<body>\n<div id="root"></div>\n<script type="module" src="/assets/a.js"></script>\n</body>');
+  });
+  describe('iOS', () => {
+    const game = parseGames({ jogos: [row({ id: 'paciencia', repo: 'paciencia', appId: 'app.racolabs.paciencia', nome: "Paciência & 'Cia'" })] })[0] as ShellGame;
+    it('capacitor.config: user agent da casca iOS e só o plugin App (sem AdMob)', () => {
+      const cfg = capacitorConfig(game);
+      expect(cfg).toMatchObject({ ios: { appendUserAgent: 'RacoLabsIOS/1', includePlugins: ['@capacitor/app'] } });
+      expect(IOS_PLUGINS).not.toContain('@capacitor-community/admob');
+    });
+    it('game.xcconfig: bundle id, nome, versão, build, time e só iPhone', () => {
+      const x = gameXcconfig(game, { name: '1.2.3', build: 7 }, 'X95296Y9GG');
+      expect(x).toContain('PRODUCT_BUNDLE_IDENTIFIER = app.racolabs.paciencia');
+      expect(x).toContain("RL_APP_NAME = Paciência & 'Cia'");
+      expect(x).toContain('MARKETING_VERSION = 1.2.3');
+      expect(x).toContain('CURRENT_PROJECT_VERSION = 7');
+      expect(x).toContain('DEVELOPMENT_TEAM = X95296Y9GG');
+      expect(x).toContain('TARGETED_DEVICE_FAMILY = 1');
+    });
+    it('game.xcconfig recusa time, build, orientação e nome que não cabem', () => {
+      expect(() => gameXcconfig(game, { name: '1.0.0', build: 1 }, 'abc')).toThrow();
+      expect(() => gameXcconfig(game, { name: '1.0.0', build: 0 }, 'X95296Y9GG')).toThrow();
+      expect(() => gameXcconfig({ ...game, orientacao: 'any' }, { name: '1.0.0', build: 1 }, 'X95296Y9GG')).toThrow();
+      expect(() => gameXcconfig({ ...game, nome: 'a"b' }, { name: '1.0.0', build: 1 }, 'X95296Y9GG')).toThrow();
+    });
+    it('cores do fundo em claro e escuro; ícone de 1024', () => {
+      const c = JSON.parse(backgroundColorset(game));
+      expect(c.colors[0].color.components).toMatchObject({ red: '0xEC', green: '0xEE', blue: '0xF6' });
+      expect(c.colors[1].appearances[0]).toEqual({ appearance: 'luminosity', value: 'dark' });
+      expect(c.colors[1].color.components).toMatchObject({ red: '0x12', green: '0x13', blue: '0x20' });
+      expect(JSON.parse(appIconContents()).images[0].size).toBe('1024x1024');
+    });
   });
 });
