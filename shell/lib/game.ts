@@ -133,8 +133,16 @@ export function gameResourcesXml(game: ShellGame): string {
   ].join('\n');
 }
 
+/** Plataforma nativa do build. O AdMob tem um app (e blocos) por plataforma: os ids não servem de uma para a outra. */
+export type ShellPlatform = 'android' | 'ios';
+
 /** App ID de teste do AdMob para Android (público, da documentação do Google). */
 export const ADMOB_TEST_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
+/** App ID de teste do AdMob para iOS (público, da documentação do Google). */
+export const ADMOB_TEST_APP_ID_IOS = 'ca-app-pub-3940256099942544~1458002511';
+
+/** App ID de teste da plataforma. */
+export const adMobTestAppId = (platform: ShellPlatform): string => (platform === 'ios' ? ADMOB_TEST_APP_ID_IOS : ADMOB_TEST_APP_ID);
 
 const ADMOB_APP = /^ca-app-pub-\d{16}~\d{10}$/;
 const ADMOB_UNIT = /^ca-app-pub-\d{16}\/\d{10}$/;
@@ -142,31 +150,89 @@ const ADMOB_UNIT = /^ca-app-pub-\d{16}\/\d{10}$/;
 export const ADMOB_UNIT_VARS = ['VITE_ADMOB_BANNER', 'VITE_ADMOB_INTERSTITIAL', 'VITE_ADMOB_REWARDED', 'VITE_ADMOB_APP_OPEN'] as const;
 
 export interface AdMobBuild {
-  /** Vai no AndroidManifest (com.google.android.gms.ads.APPLICATION_ID). */
+  /** Vai no AndroidManifest (com.google.android.gms.ads.APPLICATION_ID) ou no Info.plist (GADApplicationIdentifier). */
   appId: string;
   /** Variáveis que o build web do jogo recebe. */
   webEnv: Record<string, string>;
 }
 
 /**
+ * O arquivo da pasta de release com os ids reais do AdMob do jogo. As variáveis têm os mesmos nomes nas duas
+ * plataformas (ADMOB_APP_ID e VITE_ADMOB_*); o que muda é o arquivo: `<jogo>.env` no Android, `<jogo>.ios.env` no iOS.
+ */
+export const adMobEnvFile = (gameId: string, platform: ShellPlatform = 'android'): string => (platform === 'ios' ? `${gameId}.ios.env` : `${gameId}.env`);
+
+/**
  * Os ids de anúncio de um build. Debug: sempre os de teste do Google, mesmo que os reais estejam no ambiente
  * (anúncio real em aparelho de teste derruba a conta). Release: os reais, só por variável de ambiente
  * (ADMOB_APP_ID e VITE_ADMOB_*); falta ou formato errado falha o build em vez de sair sem anúncio.
+ * No iOS o App ID de teste é outro; os blocos de teste do iOS a base escolhe sozinha, pela plataforma do Capacitor.
  */
-export function adMobBuild(variant: 'debug' | 'release', env: Record<string, string | undefined>): AdMobBuild {
+export function adMobBuild(variant: 'debug' | 'release', env: Record<string, string | undefined>, platform: ShellPlatform = 'android'): AdMobBuild {
   const cleared = Object.fromEntries(ADMOB_UNIT_VARS.map((k) => [k, '']));
-  if (variant === 'debug') return { appId: ADMOB_TEST_APP_ID, webEnv: { ...cleared, VITE_ADS_TEST: '1' } };
+  if (variant === 'debug') return { appId: adMobTestAppId(platform), webEnv: { ...cleared, VITE_ADS_TEST: '1' } };
+  const where = platform === 'ios' ? 'Release iOS' : 'Release';
   const appId = (env.ADMOB_APP_ID ?? '').trim();
-  if (!ADMOB_APP.test(appId)) throw new Error('Release: defina ADMOB_APP_ID (ca-app-pub-...~...) no ambiente. Ele nunca fica no repositório.');
-  if (appId === ADMOB_TEST_APP_ID) throw new Error('Release: ADMOB_APP_ID é o App ID de teste do Google.');
+  if (!ADMOB_APP.test(appId)) throw new Error(`${where}: defina ADMOB_APP_ID (ca-app-pub-...~...) no ambiente. Ele nunca fica no repositório.`);
+  if (appId.startsWith('ca-app-pub-3940256099942544~')) throw new Error(`${where}: ADMOB_APP_ID é um App ID de teste do Google.`);
   const webEnv: Record<string, string> = { VITE_ADS_TEST: '' };
   for (const key of ADMOB_UNIT_VARS) {
     const value = (env[key] ?? '').trim();
-    if (!ADMOB_UNIT.test(value)) throw new Error(`Release: defina ${key} (ca-app-pub-.../...) no ambiente.`);
-    if (value.startsWith('ca-app-pub-3940256099942544/')) throw new Error(`Release: ${key} é um bloco de teste do Google.`);
+    if (!ADMOB_UNIT.test(value)) throw new Error(`${where}: defina ${key} (ca-app-pub-.../...) no ambiente.`);
+    if (value.startsWith('ca-app-pub-3940256099942544/')) throw new Error(`${where}: ${key} é um bloco de teste do Google.`);
     webEnv[key] = value;
   }
   return { appId, webEnv };
+}
+
+/**
+ * Redes de anúncio (SKAdNetwork) que o Google pede no Info.plist de quem usa AdMob no iOS: a do Google
+ * (cstr6suwn9) e a dos compradores terceiros. Sem elas, a atribuição de instalação dessas redes não chega e o
+ * anúncio paga menos. Fonte: developers.google.com/admob/ios/3p-skadnetworks (atualizada em 30/01/2026).
+ * Quando o Google mudar a lista, troque aqui e rode o build de novo: o Info.plist é reescrito.
+ */
+export const ADMOB_SKADNETWORKS: readonly string[] = Object.freeze([
+  'cstr6suwn9', '4fzdc2evr5', '2fnua5tdw4', 'ydx93a7ass', 'p78axxw29g', 'v72qych5uu', 'ludvb6z3bs', 'cp8zw746q7',
+  '3sh42y64q3', 'c6k4g5qg8m', 's39g8k73mm', 'wg4vff78zm', '3qy4746246', 'f38h382jlk', 'hs6bdukanm', 'mlmmfzh3r3',
+  'v4nxqhlyqp', 'wzmmz9fp6w', 'su67r6k2v3', 'yclnxrl5pm', 't38b2kh725', '7ug5zh24hu', 'gta9lk7p23', 'vutu7akeur',
+  'y5ghdn5j9k', 'v9wttpbfk9', 'n38lu8286q', '47vhws6wlr', 'kbd757ywx3', '9t245vhmpl', 'a2p9lx4jpn', '22mmun2rn5',
+  '44jx6755aq', 'k674qkevps', '4468km3ulz', '2u9pt9hc89', '8s468mfl3y', 'klf5c3l5u5', 'ppxm28t8ap', 'kbmxgpxpgc',
+  'uw77j35x4d', '578prtvx9j', '4dzt52r2t5', 'tl55sbb4fm', 'c3frkrj4fj', 'e5fvkxwrpn', '8c4e2ghe7u', '3rd42ekr43',
+  '97r2b46745', '3qcr597p9d',
+].map((id) => `${id}.skadnetwork`));
+
+/** Chave do Info.plist com o valor que vem logo depois (string, array ou dict de uma linha só ou várias). */
+const plistEntry = (key: string): RegExp =>
+  new RegExp(`[ \\t]*<key>${key}</key>\\s*(?:<string>[^<]*</string>|<array>[\\s\\S]*?</array>|<array/>|<true/>|<false/>)[ \\t]*\\r?\\n?`, 'g');
+
+/**
+ * O Info.plist do app (ios/App/App/Info.plist, criado pelo `cap add ios`) com o que o AdMob pede: o App ID
+ * (GADApplicationIdentifier) e as redes SKAdNetwork. Reescreve essas chaves a cada build (troca de jogo troca o
+ * App ID) e não mexe no resto. Não pede rastreio: sem NSUserTrackingUsageDescription o app nunca mostra o pedido
+ * de permissão de rastreio (ATT), e o anúncio segue não personalizado, como no Android sem o ID de publicidade.
+ */
+export function infoPlistWithAdMob(plist: string, admobAppId: string): string {
+  if (!ADMOB_APP.test(admobAppId)) throw new Error(`Info.plist: App ID do AdMob inválido (${admobAppId}).`);
+  if (plistEntry('NSUserTrackingUsageDescription').test(plist)) {
+    throw new Error('Info.plist pede rastreio (NSUserTrackingUsageDescription). Os jogos não usam ATT: o anúncio é sempre não personalizado.');
+  }
+  if (!plist.includes('<plist') || !plist.includes('</dict>')) throw new Error('Info.plist: não achei o <dict> principal.');
+  const indent = /\n([ \t]+)<key>/.exec(plist)?.[1] ?? '\t';
+  const clean = plist.replace(plistEntry('GADApplicationIdentifier'), '').replace(plistEntry('SKAdNetworkItems'), '');
+  const at = clean.lastIndexOf('</dict>');
+  const items = ADMOB_SKADNETWORKS.map(
+    (id) => `${indent}${indent}<dict>\n${indent}${indent}${indent}<key>SKAdNetworkIdentifier</key>\n${indent}${indent}${indent}<string>${id}</string>\n${indent}${indent}</dict>`,
+  );
+  const block = [
+    `${indent}<key>GADApplicationIdentifier</key>`,
+    `${indent}<string>${admobAppId}</string>`,
+    `${indent}<key>SKAdNetworkItems</key>`,
+    `${indent}<array>`,
+    ...items,
+    `${indent}</array>`,
+    '',
+  ].join('\n');
+  return clean.slice(0, at) + block + clean.slice(at);
 }
 
 /** Ids de AdMob (app ou bloco) num texto que não são os de teste do Google. Um APK de debug não pode levar nenhum. */
