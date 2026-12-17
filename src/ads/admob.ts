@@ -14,6 +14,7 @@
  */
 import { allowsPersonalization, type ConsentProvider } from './consent.ts';
 import { capacitorUmpBridge, UmpConsentProvider, type CapacitorUmpPlugin } from './consent-app.ts';
+import { capacitorOf, platformOf } from '../app/platform.ts';
 import { type AdPolicy, type AdProvider, type AppOpenAds, type BannerPlacement, type FullscreenFormat, type RewardedOutcome } from './types.ts';
 
 /** Idade desconhecida: não personalizado e tratado como público infantil. É o padrão do app. */
@@ -26,6 +27,25 @@ export const ADMOB_TEST_UNITS: Readonly<Required<AdMobUnits>> = Object.freeze({
   rewarded: 'ca-app-pub-3940256099942544/5224354917',
   appOpen: 'ca-app-pub-3940256099942544/9257395921',
 });
+
+/**
+ * Blocos de teste do Google para iOS (públicos, da documentação do AdMob). São outros: bloco de teste do Android
+ * pedido no iOS não carrega. O banner é o de tamanho fixo, porque o pedido é sempre BANNER (320x50).
+ */
+export const ADMOB_TEST_UNITS_IOS: Readonly<Required<AdMobUnits>> = Object.freeze({
+  banner: 'ca-app-pub-3940256099942544/2934735716',
+  interstitial: 'ca-app-pub-3940256099942544/4411468910',
+  rewarded: 'ca-app-pub-3940256099942544/1712485313',
+  appOpen: 'ca-app-pub-3940256099942544/5575463023',
+});
+
+/** Plataforma nativa da casca. Os blocos reais e os de teste mudam de uma para a outra. */
+export type AdMobPlatform = 'android' | 'ios';
+
+/** Os blocos de teste do Google da plataforma. */
+export function adMobTestUnits(platform: AdMobPlatform = 'android'): Readonly<Required<AdMobUnits>> {
+  return platform === 'ios' ? ADMOB_TEST_UNITS_IOS : ADMOB_TEST_UNITS;
+}
 
 export interface AdMobUnits {
   banner?: string;
@@ -82,6 +102,8 @@ export interface AdMobOptions {
   units?: AdMobUnits;
   /** Anúncios de teste do Google (desenvolvimento e aparelho de teste). */
   test?: boolean;
+  /** Escolhe os blocos de teste. Padrão: android. `adMobFromEnv` lê do Capacitor. */
+  platform?: AdMobPlatform;
   /** Padrão: UNKNOWN_AGE_AD_POLICY (idade desconhecida). */
   policy?: AdPolicy;
   /**
@@ -172,7 +194,8 @@ export class AdMobProvider implements AdProvider {
     this.maxAgeMs = opts.maxAgeMs ?? 50 * 60_000;
     this.policy = opts.policy ?? UNKNOWN_AGE_AD_POLICY;
     const real = opts.units ?? {};
-    const pick = (key: keyof AdMobUnits) => (opts.test ? ADMOB_TEST_UNITS[key] : typeof real[key] === 'string' && UNIT.test(real[key]) ? real[key] : undefined);
+    const testUnits = adMobTestUnits(opts.platform);
+    const pick = (key: keyof AdMobUnits) => (opts.test ? testUnits[key] : typeof real[key] === 'string' && UNIT.test(real[key]) ? real[key] : undefined);
     this.units = { banner: pick('banner'), interstitial: pick('interstitial'), rewarded: pick('rewarded'), appOpen: pick('appOpen') };
     this.appOpen = {
       isReady: () => this.ready('appOpen'),
@@ -510,7 +533,7 @@ export function adMobBridgeOf(scope: unknown = globalThis): (AdMobBridge & Capac
 
 /**
  * Escolhe o AdMob pelo ambiente do build quando o jogo roda na casca: com `VITE_ADS_TEST=1`, os blocos de teste do
- * Google; senão, os blocos reais de `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED` e
+ * Google da plataforma (Android ou iOS); senão, os blocos reais de `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED` e
  * `VITE_ADMOB_APP_OPEN` (sem nenhum deles, nenhum anúncio). Fora da casca devolve null. O UMP vem junto: o mesmo
  * `consent` serve ao botão de escolhas de privacidade do jogo.
  */
@@ -518,11 +541,12 @@ export function adMobFromEnv(env: Record<string, string | boolean | undefined>, 
   const { scope, ...opts } = extra;
   const bridge = adMobBridgeOf(scope);
   if (!bridge) return null;
+  const platform: AdMobPlatform = platformOf(capacitorOf(scope ?? globalThis)) === 'ios' ? 'ios' : 'android';
   const test = env.VITE_ADS_TEST === '1' || env.VITE_ADS_TEST === true;
   const unit = (key: string) => (typeof env[key] === 'string' && UNIT.test((env[key] as string).trim()) ? (env[key] as string).trim() : undefined);
   const units: AdMobUnits = { banner: unit('VITE_ADMOB_BANNER'), interstitial: unit('VITE_ADMOB_INTERSTITIAL'), rewarded: unit('VITE_ADMOB_REWARDED'), appOpen: unit('VITE_ADMOB_APP_OPEN') };
   if (!test && !Object.values(units).some(Boolean)) return null;
   const policy = opts.policy ?? UNKNOWN_AGE_AD_POLICY;
   const consent = new UmpConsentProvider(capacitorUmpBridge(bridge), { underAgeOfConsent: policy.childDirected });
-  return { ads: new AdMobProvider({ ...opts, bridge, units, test, policy, consent }), consent };
+  return { ads: new AdMobProvider({ ...opts, bridge, units, test, platform, policy, consent }), consent };
 }

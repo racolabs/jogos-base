@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0
+
+AdMob preparado para o iOS. O projeto iOS (`cap add ios`) não entra aqui, só a parte de anúncio.
+
+- **Blocos de teste por plataforma** (`jogos-base/ads`): os blocos de teste do Android não carregam no iOS. `ADMOB_TEST_UNITS_IOS` e `adMobTestUnits(platform)` trazem os do iOS. O `AdMobProvider` ganha a opção `platform` (padrão `android`), e o `adMobFromEnv` a lê do Capacitor (`getPlatform()`). O jogo não muda nada.
+- **Casca** (`shell/lib/game.ts`): `adMobBuild(variant, env, platform)` com o App ID de teste do iOS (`ADMOB_TEST_APP_ID_IOS`) no debug. O release recusa App ID de teste das duas plataformas. `adMobEnvFile` aponta onde ficam os ids reais: `<jogo>.ios.env` na pasta de release, com os mesmos nomes de variável do Android.
+- **Info.plist**: `infoPlistWithAdMob(plist, appId)` grava `GADApplicationIdentifier` e as 50 redes `SKAdNetworkItems` que o Google pede (`ADMOB_SKADNETWORKS`, lista de 30/01/2026). Reescreve essas chaves a cada build, sem duplicar, e falha se o plist pedir rastreio (`NSUserTrackingUsageDescription`): os jogos não usam ATT, o anúncio continua não personalizado.
+- **Patch do plugin** (`shell/patches`): o app open do iOS também não aceitava `npa`. Agora aceita, como no Android. O Swift não foi compilado aqui (Windows); confira no primeiro build no Xcode.
+- Ainda falta, com o projeto iOS: chamar essas funções no `build.ts` (veja "Anúncios no iOS" em `shell/README.md`) e criar o app e os blocos do iOS no AdMob.
+
 ## 0.19.0
 
 Configuração remota de verdade dentro do app: número de anúncio e a lista de "Mais jogos" mudam sem publicar versão nova.

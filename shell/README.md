@@ -96,7 +96,7 @@ A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.
 
 - **Debug sai sempre com os ids de teste do Google**: App ID `ca-app-pub-3940256099942544~3347511713` no manifesto e `VITE_ADS_TEST=1` no build do jogo, mesmo que os ids reais estejam no ambiente. Anúncio real em aparelho de teste pode derrubar a conta.
 - **Ids reais só por variável de ambiente, em release**: `ADMOB_APP_ID` (vai no manifesto) e `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED`, `VITE_ADMOB_APP_OPEN` (vão no build do jogo). A regra está em `adMobBuild` (`lib/game.ts`, testada): release sem id, com id malformado ou com id de teste falha. Nenhum id real mora no repositório; o release os lê da pasta de release (veja "Gerar o AAB de release").
-- **Patch do plugin** (`patches/`): o app open do plugin 8.5.1 não aceitava a marca de não personalizado (`npa`). O patch a acrescenta; o `pnpm install` o aplica e o `build.ts` falha se ele faltar.
+- **Patch do plugin** (`patches/`): o app open do plugin 8.5.1 não aceitava a marca de não personalizado (`npa`), nem no Android (Kotlin) nem no iOS (Swift). O patch a acrescenta nos dois; o `pnpm install` o aplica e o `build.ts` falha se ele faltar.
 - **Sem ID de publicidade**: o manifesto remove a permissão `com.google.android.gms.permission.AD_ID` (anúncio não personalizado e idade desconhecida).
 - Versões do SDK de anúncio fixas em `android/variables.gradle` (o plugin viria com faixas abertas).
 
@@ -144,6 +144,23 @@ Testes: `pnpm test` na raiz da base cobre `lib\game.ts`; `gradlew testDebugUnitT
 
 Não há projeto iOS ainda. A tabela, o `build.ts` até o passo 4 e o código do jogo não dependem de Android; quando o escopo for confirmado, `npx cap add ios` cria `ios\` ao lado de `android\` e o `appId` da tabela vira o bundle id.
 
+### Anúncios no iOS
+
+A parte de anúncio já está pronta em `lib/game.ts` e na base; falta ligar no `build.ts` quando o projeto iOS existir:
+
+1. **Ids**: `adMobBuild(variant, env, 'ios')`. No debug sai o App ID de teste do iOS (`ca-app-pub-3940256099942544~1458002511`) e `VITE_ADS_TEST=1`. A base escolhe sozinha os blocos de teste do iOS pelo `Capacitor.getPlatform()`. No release, o ambiente vem de `releaseEnv` lendo `adMobEnvFile(jogo, 'ios')`, ou seja, `<jogo>.ios.env` na pasta de release, com `ADMOB_APP_ID` e os quatro `VITE_ADMOB_*` **do app iOS no AdMob** (são outros, diferentes dos do Android).
+2. **Build web separado**: o dist do iOS leva os blocos do iOS, então não dá para reaproveitar o `www\` do Android (o `missingAdMobUnits` e o `realAdMobIds` valem do mesmo jeito).
+3. **Info.plist**: depois do `cap sync ios`, `ios/App/App/Info.plist` = `infoPlistWithAdMob(plist, ads.appId)`. Grava o App ID e as redes SKAdNetwork; rodar de novo, ou trocar de jogo, só troca o App ID.
+4. **Patch**: conferir, como no Android, que `node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift` tem `call.getBool("npa")`.
+
+Decisões, iguais às do Android:
+
+- **Sem ATT.** O app nunca pede permissão de rastreio: nada de `NSUserTrackingUsageDescription` (o `infoPlistWithAdMob` falha se achar) e nada de mensagem de IDFA no UMP. O anúncio é sempre não personalizado e com a política de idade desconhecida. O SDK do Google traz o próprio `PrivacyInfo.xcprivacy`; a ficha de privacidade da App Store ainda precisa ser preenchida à mão.
+- **Debug com ids de teste, sempre.** Anúncio real em iPhone de teste pode derrubar a conta do AdMob, como no Android.
+- **Lista SKAdNetwork** em `ADMOB_SKADNETWORKS`, copiada de developers.google.com/admob/ios/3p-skadnetworks (30/01/2026). Quando o Google mudar a lista, troque ali.
+
+Fora do escopo de anúncio: o "Mais jogos" e os links para outros jogos (`applink`) ainda só conhecem a Play; no iOS caem no navegador. A compra "Sem anúncios" também não existe no iOS.
+
 ## Fora daqui
 
-Compra "Sem anúncios", build de release no CI e envio à Play.
+Compra "Sem anúncios", build de release no CI e envio à Play e à App Store.

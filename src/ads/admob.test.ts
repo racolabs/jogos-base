@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ADMOB_TEST_UNITS, adMobBridgeOf, adMobFromEnv, AdMobProvider, UNKNOWN_AGE_AD_POLICY, type AdMobBridge, type AdMobOptions } from './admob.ts';
+import { ADMOB_TEST_UNITS, ADMOB_TEST_UNITS_IOS, adMobBridgeOf, adMobFromEnv, AdMobProvider, UNKNOWN_AGE_AD_POLICY, type AdMobBridge, type AdMobOptions } from './admob.ts';
 import { AdsController } from './controller.ts';
 import { FakeConsentProvider } from './consent.ts';
 import { capacitorUmpBridge, UmpConsentProvider, type CapacitorUmpInfo, type CapacitorUmpPlugin, type UmpBridge, type UmpConsentInfo } from './consent-app.ts';
@@ -140,6 +140,20 @@ describe('AdMobProvider: blocos de anúncio', () => {
     expect(of('prepareRewardVideoAd')[0]?.options?.adId).toBe(ADMOB_TEST_UNITS.rewarded);
     expect(of('loadAppOpen')[0]?.options).toEqual({ adId: ADMOB_TEST_UNITS.appOpen, npa: true });
     for (const id of Object.values(ADMOB_TEST_UNITS)) expect(id).toMatch(/^ca-app-pub-3940256099942544\/\d{10}$/);
+  });
+
+  it('no iOS o modo de teste usa os blocos de teste do iOS', async () => {
+    const { ads, of } = setup({ test: true, platform: 'ios' });
+    await ads.preload('interstitial');
+    await ads.preload('rewarded');
+    await ads.appOpen.preload();
+    expect(of('prepareInterstitial')[0]?.options?.adId).toBe(ADMOB_TEST_UNITS_IOS.interstitial);
+    expect(of('prepareRewardVideoAd')[0]?.options?.adId).toBe(ADMOB_TEST_UNITS_IOS.rewarded);
+    expect(of('loadAppOpen')[0]?.options).toEqual({ adId: ADMOB_TEST_UNITS_IOS.appOpen, npa: true });
+    for (const id of Object.values(ADMOB_TEST_UNITS_IOS)) {
+      expect(id).toMatch(/^ca-app-pub-3940256099942544\/\d{10}$/);
+      expect(Object.values(ADMOB_TEST_UNITS)).not.toContain(id);
+    }
   });
 
   it('bloco real malformado ou ausente não vira pedido', async () => {
@@ -658,7 +672,7 @@ describe('UMP (consentimento no app)', () => {
 });
 
 describe('adMobFromEnv e a ponte da casca', () => {
-  const scope = (plugin: unknown, native = true) => ({ Capacitor: { isNativePlatform: () => native, Plugins: { AdMob: plugin } } });
+  const scope = (plugin: unknown, native = true, platform = 'android') => ({ Capacitor: { isNativePlatform: () => native, getPlatform: () => platform, Plugins: { AdMob: plugin } } });
   const fullPlugin = () => ({ ...fakeBridge().bridge, requestConsentInfo: async () => ({ status: 'NOT_REQUIRED', canRequestAds: true }), showConsentForm: async () => ({ status: 'NOT_REQUIRED', canRequestAds: true }), showPrivacyOptionsForm: async () => {} });
 
   it('fora da casca, ou com o plugin incompleto, não há AdMob', () => {
@@ -675,6 +689,18 @@ describe('adMobFromEnv e a ponte da casca', () => {
     expect(made?.consent.id).toBe('ump');
     await made?.ads.preload('interstitial');
     expect(made?.ads.isReady('interstitial')).toBe(true);
+  });
+
+  it('a plataforma da casca escolhe os blocos de teste', async () => {
+    const pedido = async (platform: string) => {
+      const fake = fakeBridge();
+      const plugin = { ...fullPlugin(), ...fake.bridge };
+      const made = adMobFromEnv({ VITE_ADS_TEST: '1' }, { scope: scope(plugin, true, platform) });
+      await made?.ads.preload('interstitial');
+      return fake.calls.find((c) => c.method === 'prepareInterstitial')?.options?.adId;
+    };
+    expect(await pedido('ios')).toBe(ADMOB_TEST_UNITS_IOS.interstitial);
+    expect(await pedido('android')).toBe(ADMOB_TEST_UNITS.interstitial);
   });
 
   it('sem modo de teste e sem nenhum bloco real: nenhum anúncio', () => {
