@@ -171,7 +171,7 @@ describe('varredura da pasta', () => {
 
 describe('arquitetura da própria base', () => {
   it('nenhum código da base sorteia prêmio pago ou por vídeo', () => {
-    // O próprio guarda fica de fora: as listas de frases dele estão em template literals.
-    expect(() => assertNoPrizeDraw(join(import.meta.dirname, '..', '..'), { allow: ['src/compliance/prize-draw.ts'] })).not.toThrow();
+    // shell/ios/build e shell/www são gerados pelos builds dos apps. O próprio guarda fica de fora: as listas de frases dele estão em template literals.
+    expect(() => assertNoPrizeDraw(join(import.meta.dirname, '..', '..'), { allow: ['src/compliance/prize-draw.ts'], ignore: ['shell/ios/build', 'shell/www'] })).not.toThrow();
   });
 });
