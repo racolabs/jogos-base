@@ -18,7 +18,7 @@ Sai em `artefatos\<jogo>\<appId>-<versão>-debug.apk`, no checkout principal do 
 O que o `build.ts` faz, na ordem:
 
 1. Lê a linha do jogo em `games.json` e confere a máquina (JDK 21, Android SDK).
-2. Roda `pnpm install --frozen-lockfile` e `pnpm build` no repositório irmão do jogo (`..\..\<repo>`), com `VITE_ADSENSE_CLIENT` vazio (**AdSense não pode rodar dentro de app**) e `VITE_ADS_TEST=1` (AdMob com os blocos de teste do Google). `VITE_ANALISA_KEY`, se estiver no ambiente, passa.
+2. Roda `pnpm install --frozen-lockfile` e `pnpm build` (ou `npm`, se o jogo tiver `package-lock.json`) no repositório irmão do jogo (`..\..\<repo>`), com `VITE_ADSENSE_CLIENT` vazio (**AdSense não pode rodar dentro de app**) e `VITE_ADS_TEST=1` (AdMob com os blocos de teste do Google). `VITE_ANALISA_KEY`, se estiver no ambiente, passa.
 3. Copia o `dist` para `www\` sem o service worker (`sw.js`, `registerSW.js`, `workbox-*.js`), sem o manifesto do PWA e sem arquivos de buscador (`sitemap.xml`, `robots.txt`, `llms.txt`, `og\`). O pacote já é offline; um cache por cima dele serviria a versão antiga depois de atualizar o app. Falha se achar um id de AdSense no que vai para o pacote.
 4. Gera `capacitor.config.json`, `android\game.properties` e `android\app\src\game\res\` (nome, cores do tema claro e escuro, ícone).
 5. `cap sync android` e `gradlew clean assembleDebug` (o `clean` tira as sobras do jogo anterior, que é outro pacote no mesmo projeto).
@@ -78,6 +78,8 @@ No Windows, se o Gradle falhar com `Unable to establish loopback connection` (o 
 | `cor`, `corEscura` | fundo do jogo nos temas claro e escuro (janela e abertura, antes de a página desenhar; os mesmos `theme-color` do `index.html` do jogo) |
 | `icone`, `corDoIcone` | PNG quadrado e sangrado (sem cantos transparentes) dentro do `dist`, com 432 px ou mais, e a cor de fundo dele |
 | `orientacao` | `portrait` ou `any` |
+| `anuncios` | opcional, padrão `true`. `false`: o SDK do AdMob não entra no pacote e o release não pede ids |
+| `plugins` | opcional. Plugins do Capacitor que só este jogo leva (`@capacitor/share`, `@capacitor/haptics`); os outros pacotes não mudam |
 
 A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.3` vira `10203`); quando a casca mudar sem o jogo mudar, passe `--version-code`.
 
@@ -96,7 +98,7 @@ A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.
 
 - **Debug sai sempre com os ids de teste do Google**: App ID `ca-app-pub-3940256099942544~3347511713` no manifesto e `VITE_ADS_TEST=1` no build do jogo, mesmo que os ids reais estejam no ambiente. Anúncio real em aparelho de teste pode derrubar a conta.
 - **Ids reais só por variável de ambiente, em release**: `ADMOB_APP_ID` (vai no manifesto) e `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED`, `VITE_ADMOB_APP_OPEN` (vão no build do jogo). A regra está em `adMobBuild` (`lib/game.ts`, testada): release sem id, com id malformado ou com id de teste falha. Nenhum id real mora no repositório; o release os lê da pasta de release (veja "Gerar o AAB de release").
-- **Patch do plugin** (`patches/`): o app open do plugin 8.5.1 não aceitava a marca de não personalizado (`npa`). O patch a acrescenta; o `pnpm install` o aplica e o `build.ts` falha se ele faltar.
+- **Patch do plugin** (`patches/`): o app open do plugin 8.5.1 não aceitava a marca de não personalizado (`npa`), nem no Android (Kotlin) nem no iOS (Swift). O patch a acrescenta nos dois; o `pnpm install` o aplica e o `build.ts` falha se ele faltar.
 - **Sem ID de publicidade**: o manifesto remove a permissão `com.google.android.gms.permission.AD_ID` (anúncio não personalizado e idade desconhecida).
 - Versões do SDK de anúncio fixas em `android/variables.gradle` (o plugin viria com faixas abertas).
 
@@ -151,12 +153,29 @@ RL_APPLE_TEAM=<TEAMID> node build-ios.ts dobra --archive          # .ipa da App 
 RL_APPLE_TEAM=<TEAMID> node build-ios.ts dobra --archive --upload # envia o build à App Store Connect (TestFlight)
 ```
 
-- O jogo da vez entra por `ios/App/game.xcconfig` (bundle id = `appId`, nome, versão, build e time), `AppIcon.appiconset` (o ícone da tabela ampliado para 1024 px, sem alfa) e `RLBackground.colorset` (fundo claro e escuro, também na abertura). Os três são gerados e ficam fora do git.
-- **Sem anúncio no iOS por enquanto**: o build web sai sem nenhuma variável de AdMob/AdSense e o plugin de AdMob nem entra no app (`ios.includePlugins`). Sem ATT nem dado de anúncio na ficha de privacidade.
+- O jogo da vez entra por `ios/App/game.xcconfig` (bundle id = `appId`, nome, versão, build e time), `AppIcon.appiconset` (o ícone da tabela ampliado para 1024 px, sem alfa) e `RLBackground.colorset` (fundo claro e escuro, também na abertura). Tudo é gerado e fica fora do git.
+- **Sem anúncio no iOS por enquanto**: o build web sai sem nenhuma variável de AdMob/AdSense e o plugin de AdMob nem entra no app (`ios.includePlugins`: o `@capacitor/app` e os `plugins` da tabela). Sem ATT nem dado de anúncio na ficha de privacidade.
 - `RacoLabsViewController.swift`: páginas de pasta (`/pt/privacidade/`) com a mesma regra do `PaginaDePasta` do Android; `navigator.standalone = true` (o jogo não oferece "Adicionar à Tela de Início" dentro do app); `RacoLabsIOS/1` no user agent.
-- Só iPhone e só retrato (`orientacao: any` é recusado). O `CFBundleVersion` é o `versionCode` da versão; para enviar de novo a mesma versão, passe `--build <n>` maior.
+- Só iPhone. `orientacao: any` libera a tela deitada (`game-Info.plist`, gerado a partir do `App/Info.plist`). O `CFBundleVersion` é o `versionCode` da versão; para enviar de novo a mesma versão, passe `--build <n>` maior.
 - Assinatura automática do Xcode (`-allowProvisioningUpdates`): a conta do time precisa estar em Xcode > Settings > Accounts.
+
+### Anúncios no iOS
+
+A parte de anúncio já está pronta em `lib/game.ts` e na base; falta ligar no `build.ts` quando o projeto iOS existir:
+
+1. **Ids**: `adMobBuild(variant, env, 'ios')`. No debug sai o App ID de teste do iOS (`ca-app-pub-3940256099942544~1458002511`) e `VITE_ADS_TEST=1`. A base escolhe sozinha os blocos de teste do iOS pelo `Capacitor.getPlatform()`. No release, o ambiente vem de `releaseEnv` lendo `adMobEnvFile(jogo, 'ios')`, ou seja, `<jogo>.ios.env` na pasta de release, com `ADMOB_APP_ID` e os quatro `VITE_ADMOB_*` **do app iOS no AdMob** (são outros, diferentes dos do Android).
+2. **Build web separado**: o dist do iOS leva os blocos do iOS, então não dá para reaproveitar o `www\` do Android (o `missingAdMobUnits` e o `realAdMobIds` valem do mesmo jeito).
+3. **Info.plist**: depois do `cap sync ios`, `ios/App/App/Info.plist` = `infoPlistWithAdMob(plist, ads.appId)`. Grava o App ID e as redes SKAdNetwork; rodar de novo, ou trocar de jogo, só troca o App ID.
+4. **Patch**: conferir, como no Android, que `node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift` tem `call.getBool("npa")`.
+
+Decisões, iguais às do Android:
+
+- **Sem ATT.** O app nunca pede permissão de rastreio: nada de `NSUserTrackingUsageDescription` (o `infoPlistWithAdMob` falha se achar) e nada de mensagem de IDFA no UMP. O anúncio é sempre não personalizado e com a política de idade desconhecida. O SDK do Google traz o próprio `PrivacyInfo.xcprivacy`; a ficha de privacidade da App Store ainda precisa ser preenchida à mão.
+- **Debug com ids de teste, sempre.** Anúncio real em iPhone de teste pode derrubar a conta do AdMob, como no Android.
+- **Lista SKAdNetwork** em `ADMOB_SKADNETWORKS`, copiada de developers.google.com/admob/ios/3p-skadnetworks (30/01/2026). Quando o Google mudar a lista, troque ali.
+
+Fora do escopo de anúncio: o "Mais jogos" e os links para outros jogos (`applink`) ainda só conhecem a Play; no iOS caem no navegador. A compra "Sem anúncios" também não existe no iOS.
 
 ## Fora daqui
 
-Compra "Sem anúncios", build de release no CI e envio à Play.
+Compra "Sem anúncios", build de release no CI e envio à Play e à App Store.

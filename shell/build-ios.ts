@@ -18,7 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { IOS_ICON_FILE, appIconContents, backgroundColorset, capacitorConfig, droppedFromApp, findGame, gameXcconfig, htmlForApp, parseGames, realAdMobIds, versionCodeOf } from './lib/game.ts';
+import { IOS_ICON_FILE, appIconContents, backgroundColorset, capacitorConfig, droppedFromApp, findGame, gameXcconfig, htmlForApp, infoPlistFor, parseGames, realAdMobIds, versionCodeOf } from './lib/game.ts';
 
 const shell = dirname(fileURLToPath(import.meta.url));
 const iosApp = join(shell, 'ios', 'App');
@@ -141,8 +141,11 @@ function main(): void {
     step(`Build web de '${game.id}' em ${repo}`);
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !AD_VARS.test(k)));
     Object.assign(env, { VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'ios' });
-    run('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, env });
-    run('pnpm', ['build'], { cwd: repo, env });
+    // O gerenciador é o do repositório do jogo: quem tem package-lock.json usa npm.
+    const npm = existsSync(join(repo, 'package-lock.json'));
+    if (npm) run('npm', ['install', '--no-save', '--no-audit', '--no-fund'], { cwd: repo, env });
+    else run('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, env });
+    run(npm ? 'npm' : 'pnpm', ['run', 'build'], { cwd: repo, env });
   }
   if (!existsSync(join(dist, 'index.html'))) throw new Error(`Sem dist/index.html em ${repo}. Rode sem --skip-web-build.`);
 
@@ -164,6 +167,7 @@ function main(): void {
   if (size.width !== size.height || size.width < 432) throw new Error(`Ícone ${game.icone}: ${size.width}x${size.height}; precisa ser quadrado, com 432 px ou mais.`);
   writeFileSync(join(shell, 'capacitor.config.json'), `${JSON.stringify(capacitorConfig(game), null, 2)}\n`);
   writeFileSync(join(iosApp, 'game.xcconfig'), gameXcconfig(game, version, team || 'XXXXXXXXXX'));
+  writeFileSync(join(iosApp, 'game-Info.plist'), infoPlistFor(game, readFileSync(join(iosApp, 'App', 'Info.plist'), 'utf8')));
   const assets = join(iosApp, 'App', 'Assets.xcassets');
   const iconSet = join(assets, 'AppIcon.appiconset');
   const colorSet = join(assets, 'RLBackground.colorset');

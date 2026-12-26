@@ -14,6 +14,7 @@ App/App/config.xml
 
 # Gerados por build-ios.ts para o jogo da vez
 App/game.xcconfig
+App/game-Info.plist
 App/App/Assets.xcassets/AppIcon.appiconset/
 App/App/Assets.xcassets/RLBackground.colorset/
 build/

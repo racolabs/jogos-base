@@ -103,12 +103,12 @@ const consent = app?.consent ?? null;                             // o mesmo ser
 | `showBanner(placement, slot)` | `showBanner` 320x50, `TOP_CENTER`, com a margem que o põe em cima do `slot` |
 | `appOpen` | `loadAppOpen` / `showAppOpen`. Quem decide se aparece é o `AdsController.appOpenOnReturn` |
 
-- **IDs.** `VITE_ADS_TEST=1` usa os blocos de teste do Google (`ADMOB_TEST_UNITS`) e ignora os reais. Os reais vêm de `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED` e `VITE_ADMOB_APP_OPEN`, só no build de release. Sem modo de teste e sem nenhum bloco válido, `adMobFromEnv` devolve `null`.
+- **IDs.** `VITE_ADS_TEST=1` usa os blocos de teste do Google da plataforma (`ADMOB_TEST_UNITS` no Android, `ADMOB_TEST_UNITS_IOS` no iOS; o `adMobFromEnv` escolhe pelo `Capacitor.getPlatform()`) e ignora os reais. Os reais vêm de `VITE_ADMOB_BANNER`, `VITE_ADMOB_INTERSTITIAL`, `VITE_ADMOB_REWARDED` e `VITE_ADMOB_APP_OPEN`, só no build de release. Sem modo de teste e sem nenhum bloco válido, `adMobFromEnv` devolve `null`.
 - **Idade desconhecida é o padrão** (`UNKNOWN_AGE_AD_POLICY`): `tagForChildDirectedTreatment`, `tagForUnderAgeOfConsent` e `maxAdContentRating: 'General'`. Só passe outra `policy` quando o jogo souber que o jogador é adulto.
 - **Não personalizado.** Todo pedido leva `npa: true`, a não ser com `policy.nonPersonalized === false`, sem `childDirected` e `consent.state() === 'personalized'`. No app esse estado não acontece hoje: o plugin não expõe os propósitos TCF, então o `UmpConsentProvider` nunca passa de `non-personalized`.
 - **Banner.** É uma view nativa por cima da página, parada na tela. O provider só a deixa visível enquanto o `slot` está inteiro na tela, na mesma posição e sem nada por cima (confere a cada 300 ms e em `scroll`/`resize`); senão esconde (`hideBanner`) e traz de volta (`resumeBanner`) sem novo pedido.
 - **Nunca prende o jogo.** Falha do UMP, do SDK ou da rede vira "sem anúncio". Anúncio de tela cheia que não aparece em 8 s é abandonado.
-- **App open no plugin.** O plugin 8.5.1 não aceita `npa` no app open; a casca aplica um patch (`shell/patches`) e o `build.ts` falha se ele faltar.
+- **App open no plugin.** O plugin 8.5.1 não aceita `npa` no app open, nem no Android nem no iOS; a casca aplica um patch (`shell/patches`) nas duas plataformas e o `build.ts` falha se ele faltar.
 
 ## Consentimento (`ConsentProvider`)
 

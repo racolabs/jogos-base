@@ -29,7 +29,9 @@ export * from './signals.ts';
 export { adDecisionData, AdsController, type AdDecision, type AdsControllerOptions, type AppReturn, type RewardedUse } from './controller.ts';
 export {
   ADMOB_TEST_UNITS,
+  ADMOB_TEST_UNITS_IOS,
   adMobBridgeOf,
+  adMobTestUnits,
   adMobFromEnv,
   AdMobProvider,
   UNKNOWN_AGE_AD_POLICY,
@@ -38,6 +40,7 @@ export {
   type AdMobInitOptions,
   type AdMobListenerHandle,
   type AdMobOptions,
+  type AdMobPlatform,
   type AdMobRequest,
   type AdMobSetup,
   type AdMobUnits,

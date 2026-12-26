@@ -1,7 +1,7 @@
 diff --git a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
-index ab3842c..de31732 100644
---- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
-+++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
+index ab3842ca06c5ce2eaa8af62191cef835aeeef105..de317329b3af97bf4b29bb7d81e63c97cee09a45 100644
+--- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt	
++++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt	
 @@ -2,6 +2,8 @@ package com.getcapacitor.community.admob.appopen
  
  import android.app.Activity
@@ -37,9 +37,9 @@ index ab3842c..de31732 100644
          // play-services-ads 24.x: orientation overload removed; SDK picks orientation from the activity.
          AppOpenAd.load(
 diff --git a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
-index 8ab8c84..c36d61a 100644
---- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
-+++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
+index 8ab8c846e7ceed18e0a1b85194294c7f49ae436f..c36d61ad2352708a6397688c613ace081ac9fc05 100644
+--- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt	
++++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt	
 @@ -44,6 +44,7 @@ class AppOpenAdPlugin {
  
              manager.loadAd(
@@ -48,3 +48,45 @@ index 8ab8c84..c36d61a 100644
                  onLoaded = {
                      lastPreparedAdId = adUnitId
                      val adInfo = JSObject().apply {
+diff --git a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift
+index 0f1a2b3aebec3383f8c9af1071937719371284c2..6d316413e3cc3b5ce24de8b64608f85d2ef37544 100644
+--- a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift	
++++ b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift	
+@@ -16,7 +16,7 @@ import UIKit
+         self.adUnitId = adUnitId
+     }
+ 
+-    public func loadAd(onLoaded: @escaping () -> Void, onFailed: @escaping (Error?) -> Void, onPaidEvent: @escaping (_ valueMicros: Int64, _ currencyCode: String, _ precision: Int, _ networkName: String, _ impressionId: String) -> Void) {
++    public func loadAd(npa: Bool, onLoaded: @escaping () -> Void, onFailed: @escaping (Error?) -> Void, onPaidEvent: @escaping (_ valueMicros: Int64, _ currencyCode: String, _ precision: Int, _ networkName: String, _ impressionId: String) -> Void) {
+         if isAdLoaded() {
+             onLoaded()
+             return
+@@ -40,7 +40,14 @@ import UIKit
+                 return
+             }
+             do {
+-                let ad = try await AppOpenAd.load(with: self.adUnitId, request: Request())
++                // RacoLabs: o pedido de app open tambem aceita "npa" (nao personalizado), como os outros formatos.
++                let request = Request()
++                if npa {
++                    let extras = Extras()
++                    extras.additionalParameters = ["npa": "1"]
++                    request.register(extras)
++                }
++                let ad = try await AppOpenAd.load(with: self.adUnitId, request: request)
+                 await MainActor.run {
+                     self.isLoadingAd = false
+                     self.appOpenAd = ad
+diff --git a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift
+index 36d9e8d096d0a814567311329a2c3f02f6639041..0665d8af8052ef6c50b3a511040243735f7e19d7 100644
+--- a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift	
++++ b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift	
+@@ -20,7 +20,7 @@ import UIKit
+                 self.preparedManagers[adUnitId] = AppOpenAdManager(adUnitId: adUnitId)
+             }
+ 
+-            self.preparedManagers[adUnitId]?.loadAd(onLoaded: {
++            self.preparedManagers[adUnitId]?.loadAd(npa: call.getBool("npa") ?? false, onLoaded: {
+                 self.lastPreparedAdId = adUnitId
+                 notify(AppOpenAdPluginEvents.Loaded.rawValue, ["adUnitId": adUnitId])
+                 call.resolve(["adUnitId": adUnitId])

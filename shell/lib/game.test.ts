@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../../src/ui/games.tsx';
-import { IOS_PLUGINS, appIconContents, backgroundColorset, gameXcconfig } from './game.ts';
-import { ADMOB_TEST_APP_ID, ADMOB_UNIT_VARS, SIGNING_VARS, adMobBuild, artifactName, capacitorConfig, certSha256, mergeEnv, missingAdMobUnits, realAdMobIds, signingFromEnv, withoutSigning, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
+import { IOS_PLUGINS, appIconContents, backgroundColorset, gameXcconfig, infoPlistFor } from './game.ts';
+import { ADMOB_SKADNETWORKS, ADMOB_TEST_APP_ID, ADMOB_TEST_APP_ID_IOS, ADMOB_UNIT_VARS, adMobEnvFile, infoPlistWithAdMob, SIGNING_VARS, adMobBuild, artifactName, capacitorConfig, certSha256, mergeEnv, missingAdMobUnits, noAdsBuild, realAdMobIds, signingFromEnv, withoutSigning, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
 const row = (patch: Record<string, unknown> = {}) => ({
@@ -31,7 +31,8 @@ describe('games.json', () => {
   it('o pacote de cada jogo é o mesmo que o catálogo da base usa para o link da Google Play', () => {
     for (const game of parseGames(table())) {
       const noCatalogo = GAMES.find((g) => g.id === game.id);
-      expect(noCatalogo, game.id).toBeDefined();
+      // O bingo ainda não aparece em "Mais jogos" dos outros; sai daqui quando entrar no catálogo.
+      if (game.id !== 'bingo') expect(noCatalogo, game.id).toBeDefined();
       // O pacote embutido no catálogo só existe para quem já tinha ficha quando a base saiu; os outros jogos entram em
       // "Mais jogos" pela seção `play` da configuração remota. Quando existe, tem de ser o da tabela.
       if (noCatalogo?.playId) expect(noCatalogo.playId, game.id).toBe(game.appId);
@@ -72,6 +73,14 @@ describe('o que se gera de uma linha', () => {
     const cfg = capacitorConfig(game);
     expect(cfg).toMatchObject({ appId: 'app.racolabs.paciencia', webDir: 'www', android: { appendUserAgent: 'RacoLabsAndroid/1', allowMixedContent: false } });
     expect(cfg).not.toHaveProperty('server');
+  });
+  it('plugins: AdMob só em jogo com anúncio, e os opcionais só em quem pede', () => {
+    const plugins = (patch: Record<string, unknown>) => (capacitorConfig(parseGames({ jogos: [row(patch)] })[0]!).android as { includePlugins: string[] }).includePlugins;
+    expect(plugins({})).toEqual(['@capacitor/app', '@capacitor-community/admob']);
+    expect(plugins({ anuncios: false, plugins: ['@capacitor/share'] })).toEqual(['@capacitor/app', '@capacitor/share']);
+    expect(() => plugins({ plugins: ['qualquer-coisa'] })).toThrow(/'plugins'/);
+    expect(() => plugins({ anuncios: 'não' })).toThrow(/'anuncios'/);
+    expect(realAdMobIds(JSON.stringify(noAdsBuild()))).toEqual([]);
   });
   it('recursos: nome com acento e aspas escapado, cores do tema claro e do escuro', () => {
     const xml = gameResourcesXml(game);
@@ -196,11 +205,19 @@ describe('o dist dentro do app', () => {
       expect(x).toContain('DEVELOPMENT_TEAM = X95296Y9GG');
       expect(x).toContain('TARGETED_DEVICE_FAMILY = 1');
     });
-    it('game.xcconfig recusa time, build, orientação e nome que não cabem', () => {
+    it('game.xcconfig recusa time, build e nome que não cabem', () => {
       expect(() => gameXcconfig(game, { name: '1.0.0', build: 1 }, 'abc')).toThrow();
       expect(() => gameXcconfig(game, { name: '1.0.0', build: 0 }, 'X95296Y9GG')).toThrow();
-      expect(() => gameXcconfig({ ...game, orientacao: 'any' }, { name: '1.0.0', build: 1 }, 'X95296Y9GG')).toThrow();
       expect(() => gameXcconfig({ ...game, nome: 'a"b' }, { name: '1.0.0', build: 1 }, 'X95296Y9GG')).toThrow();
+    });
+    it('plugins da tabela entram também no iOS', () => {
+      expect(capacitorConfig({ ...game, plugins: ['@capacitor/share'] })).toMatchObject({ ios: { includePlugins: ['@capacitor/app', '@capacitor/share'] } });
+    });
+    it('Info.plist: retrato fica igual, any ganha as duas paisagens', () => {
+      const plist = readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8');
+      expect(infoPlistFor({ ...game, orientacao: 'portrait' }, plist)).toBe(plist);
+      expect(infoPlistFor({ ...game, orientacao: 'any' }, plist).match(/UIInterfaceOrientation(Portrait|LandscapeLeft|LandscapeRight)</g)).toHaveLength(3);
+      expect(() => infoPlistFor(game, '<plist/>')).toThrow();
     });
     it('cores do fundo em claro e escuro; ícone de 1024', () => {
       const c = JSON.parse(backgroundColorset(game));
@@ -209,5 +226,87 @@ describe('o dist dentro do app', () => {
       expect(c.colors[1].color.components).toMatchObject({ red: '0x12', green: '0x13', blue: '0x20' });
       expect(JSON.parse(appIconContents()).images[0].size).toBe('1024x1024');
     });
+  });
+});
+
+describe('AdMob no iOS', () => {
+  const real = {
+    ADMOB_APP_ID: 'ca-app-pub-1234567890123456~1111111111',
+    VITE_ADMOB_BANNER: 'ca-app-pub-1234567890123456/2222222222',
+    VITE_ADMOB_INTERSTITIAL: 'ca-app-pub-1234567890123456/3333333333',
+    VITE_ADMOB_REWARDED: 'ca-app-pub-1234567890123456/4444444444',
+    VITE_ADMOB_APP_OPEN: 'ca-app-pub-1234567890123456/5555555555',
+  };
+
+  it('debug usa o App ID de teste do iOS, nunca o real', () => {
+    const build = adMobBuild('debug', real, 'ios');
+    expect(build.appId).toBe(ADMOB_TEST_APP_ID_IOS);
+    expect(build.appId).not.toBe(ADMOB_TEST_APP_ID);
+    expect(build.webEnv.VITE_ADS_TEST).toBe('1');
+    for (const key of ADMOB_UNIT_VARS) expect(build.webEnv[key]).toBe('');
+  });
+
+  it('release recusa os App IDs de teste das duas plataformas', () => {
+    expect(adMobBuild('release', real, 'ios').appId).toBe(real.ADMOB_APP_ID);
+    expect(() => adMobBuild('release', { ...real, ADMOB_APP_ID: ADMOB_TEST_APP_ID_IOS }, 'ios')).toThrow(/Release iOS.*teste/);
+    expect(() => adMobBuild('release', { ...real, ADMOB_APP_ID: ADMOB_TEST_APP_ID }, 'ios')).toThrow(/teste/);
+    expect(() => adMobBuild('release', { ...real, ADMOB_APP_ID: ADMOB_TEST_APP_ID_IOS })).toThrow(/teste/);
+  });
+
+  it('os ids reais do iOS ficam em outro arquivo da pasta de release', () => {
+    expect(adMobEnvFile('dobra')).toBe('dobra.env');
+    expect(adMobEnvFile('dobra', 'android')).toBe('dobra.env');
+    expect(adMobEnvFile('dobra', 'ios')).toBe('dobra.ios.env');
+  });
+
+  const plist = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    '\t<key>CFBundleDisplayName</key>',
+    '\t<string>Dobra</string>',
+    '\t<key>UISupportedInterfaceOrientations</key>',
+    '\t<array>',
+    '\t\t<string>UIInterfaceOrientationPortrait</string>',
+    '\t</array>',
+    '</dict>',
+    '</plist>',
+    '',
+  ].join('\n');
+
+  it('Info.plist ganha o App ID e as redes SKAdNetwork, sem mexer no resto', () => {
+    const out = infoPlistWithAdMob(plist, real.ADMOB_APP_ID);
+    expect(out).toContain(`\t<key>GADApplicationIdentifier</key>\n\t<string>${real.ADMOB_APP_ID}</string>`);
+    for (const id of ADMOB_SKADNETWORKS) expect(out).toContain(`<string>${id}</string>`);
+    expect(out.match(/<key>SKAdNetworkIdentifier<\/key>/g)).toHaveLength(ADMOB_SKADNETWORKS.length);
+    expect(out).toContain('<string>UIInterfaceOrientationPortrait</string>');
+    expect(out).toContain('<string>Dobra</string>');
+    expect(out.trimEnd().endsWith('</dict>\n</plist>')).toBe(true);
+    expect(out).not.toContain('NSUserTrackingUsageDescription');
+  });
+
+  it('rodar de novo, ou trocar de jogo, troca o App ID sem duplicar', () => {
+    const outro = 'ca-app-pub-1234567890123456~9999999999';
+    const once = infoPlistWithAdMob(plist, real.ADMOB_APP_ID);
+    expect(infoPlistWithAdMob(once, real.ADMOB_APP_ID)).toBe(once);
+    const swapped = infoPlistWithAdMob(once, outro);
+    expect(swapped).toContain(outro);
+    expect(swapped).not.toContain(real.ADMOB_APP_ID);
+    expect(swapped.match(/GADApplicationIdentifier/g)).toHaveLength(1);
+    expect(swapped.match(/<key>SKAdNetworkItems<\/key>/g)).toHaveLength(1);
+  });
+
+  it('recusa App ID inválido, plist sem dict e pedido de rastreio', () => {
+    expect(() => infoPlistWithAdMob(plist, 'ca-app-pub-123')).toThrow(/inválido/);
+    expect(() => infoPlistWithAdMob('<plist></plist>', real.ADMOB_APP_ID)).toThrow(/dict/);
+    const att = plist.replace('</dict>', '\t<key>NSUserTrackingUsageDescription</key>\n\t<string>x</string>\n</dict>');
+    expect(() => infoPlistWithAdMob(att, real.ADMOB_APP_ID)).toThrow(/ATT/);
+  });
+
+  it('a lista de redes não tem repetida nem formato estranho', () => {
+    expect(new Set(ADMOB_SKADNETWORKS).size).toBe(ADMOB_SKADNETWORKS.length);
+    expect(ADMOB_SKADNETWORKS[0]).toBe('cstr6suwn9.skadnetwork');
+    for (const id of ADMOB_SKADNETWORKS) expect(id).toMatch(/^[a-z0-9]{10}\.skadnetwork$/);
   });
 });

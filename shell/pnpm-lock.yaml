@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@capacitor-community/admob@8.5.1':
-    hash: 5965fb7ef419f3e2c92ae4d46474da717981c7be0c279ea9ae8bbc5385109bb6
+    hash: 5d377c7511bca3d3257229229c959667702c67c6510d7e20dda71043b3d1a43d
     path: patches/@capacitor-community__admob@8.5.1.patch
 
 importers:
@@ -15,7 +15,7 @@ importers:
     dependencies:
       '@capacitor-community/admob':
         specifier: 8.5.1
-        version: 8.5.1(patch_hash=5965fb7ef419f3e2c92ae4d46474da717981c7be0c279ea9ae8bbc5385109bb6)
+        version: 8.5.1(patch_hash=5d377c7511bca3d3257229229c959667702c67c6510d7e20dda71043b3d1a43d)
       '@capacitor/android':
         specifier: 8.6.3
         version: 8.6.3(@capacitor/core@8.6.3)
@@ -25,9 +25,15 @@ importers:
       '@capacitor/core':
         specifier: 8.6.3
         version: 8.6.3
+      '@capacitor/haptics':
+        specifier: ^8.0.3
+        version: 8.0.3(@capacitor/core@8.6.3)
       '@capacitor/ios':
         specifier: 8.6.3
         version: 8.6.3(@capacitor/core@8.6.3)
+      '@capacitor/share':
+        specifier: 8.0.4
+        version: 8.0.4(@capacitor/core@8.6.3)
     devDependencies:
       '@capacitor/cli':
         specifier: 8.6.3
@@ -57,10 +63,20 @@ packages:
   '@capacitor/core@8.6.3':
     resolution: {integrity: sha512-WJ/DM2OTriEED5sI4jUyJU0NL3QJ/YenS2+SepW/nghMA5ixFJhm8NqGWdqDYYg+eRtJkjD8PcXtIxy4zTP0PA==}
 
+  '@capacitor/haptics@8.0.3':
+    resolution: {integrity: sha512-OTplhpycphYkCtcYTcW8NsvtpIuj++v7v9ZcHsCtK7KC5qnoEw3kCnYu07yU+BoBsUOyNEe0h+4i3QcA4+Rf1w==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
+
   '@capacitor/ios@8.6.3':
     resolution: {integrity: sha512-6J51zrE2pjH5SuQJ7n8WfffDGKeK1N504cydhxiuY5R0gfndyIajnhmhPlyA6BYKXObVC3ylwXPBdwFiInGvTA==}
     peerDependencies:
       '@capacitor/core': ^8.6.0
+
+  '@capacitor/share@8.0.4':
+    resolution: {integrity: sha512-ylDnqKDdCPI/1oOVPDw9kXC513L86GpW14JIx1MZHpM8uQdNWEVL+POSd9CyySgeUuDBPDHO/8tFJVC73rKHDQ==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
 
   '@ionic/cli-framework-output@2.2.8':
     resolution: {integrity: sha512-TshtaFQsovB4NWRBydbNFawql6yul7d5bMiW1WYYf17hd99V6xdDdk3vtF51bw6sLkxON3bDQpWsnUc9/hVo3g==}
@@ -469,7 +485,7 @@ packages:
 
 snapshots:
 
-  '@capacitor-community/admob@8.5.1(patch_hash=5965fb7ef419f3e2c92ae4d46474da717981c7be0c279ea9ae8bbc5385109bb6)':
+  '@capacitor-community/admob@8.5.1(patch_hash=5d377c7511bca3d3257229229c959667702c67c6510d7e20dda71043b3d1a43d)':
     dependencies:
       '@capacitor/core': 8.6.3
       '@rdlabo/capacitor-docgen': 0.4.1
@@ -512,7 +528,15 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
+  '@capacitor/haptics@8.0.3(@capacitor/core@8.6.3)':
+    dependencies:
+      '@capacitor/core': 8.6.3
+
   '@capacitor/ios@8.6.3(@capacitor/core@8.6.3)':
+    dependencies:
+      '@capacitor/core': 8.6.3
+
+  '@capacitor/share@8.0.4(@capacitor/core@8.6.3)':
     dependencies:
       '@capacitor/core': 8.6.3
 
