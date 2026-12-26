@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GAMES } from '../../src/ui/games.tsx';
-import { ADMOB_SKADNETWORKS, ADMOB_TEST_APP_ID, ADMOB_TEST_APP_ID_IOS, ADMOB_UNIT_VARS, adMobEnvFile, infoPlistWithAdMob, SIGNING_VARS, adMobBuild, artifactName, capacitorConfig, certSha256, mergeEnv, missingAdMobUnits, realAdMobIds, signingFromEnv, withoutSigning, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
+import { ADMOB_SKADNETWORKS, ADMOB_TEST_APP_ID, ADMOB_TEST_APP_ID_IOS, ADMOB_UNIT_VARS, adMobEnvFile, infoPlistWithAdMob, SIGNING_VARS, adMobBuild, artifactName, capacitorConfig, certSha256, mergeEnv, missingAdMobUnits, noAdsBuild, realAdMobIds, signingFromEnv, withoutSigning, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, parseGames, versionCodeOf, type ShellGame } from './game.ts';
 
 const table = (): unknown => JSON.parse(readFileSync(new URL('../games.json', import.meta.url), 'utf8'));
 const row = (patch: Record<string, unknown> = {}) => ({
@@ -30,7 +30,8 @@ describe('games.json', () => {
   it('o pacote de cada jogo é o mesmo que o catálogo da base usa para o link da Google Play', () => {
     for (const game of parseGames(table())) {
       const noCatalogo = GAMES.find((g) => g.id === game.id);
-      expect(noCatalogo, game.id).toBeDefined();
+      // O bingo ainda não aparece em "Mais jogos" dos outros; sai daqui quando entrar no catálogo.
+      if (game.id !== 'bingo') expect(noCatalogo, game.id).toBeDefined();
       // O pacote embutido no catálogo só existe para quem já tinha ficha quando a base saiu; os outros jogos entram em
       // "Mais jogos" pela seção `play` da configuração remota. Quando existe, tem de ser o da tabela.
       if (noCatalogo?.playId) expect(noCatalogo.playId, game.id).toBe(game.appId);
@@ -71,6 +72,14 @@ describe('o que se gera de uma linha', () => {
     const cfg = capacitorConfig(game);
     expect(cfg).toMatchObject({ appId: 'app.racolabs.paciencia', webDir: 'www', android: { appendUserAgent: 'RacoLabsAndroid/1', allowMixedContent: false } });
     expect(cfg).not.toHaveProperty('server');
+  });
+  it('plugins: AdMob só em jogo com anúncio, e os opcionais só em quem pede', () => {
+    const plugins = (patch: Record<string, unknown>) => (capacitorConfig(parseGames({ jogos: [row(patch)] })[0]!).android as { includePlugins: string[] }).includePlugins;
+    expect(plugins({})).toEqual(['@capacitor/app', '@capacitor-community/admob']);
+    expect(plugins({ anuncios: false, plugins: ['@capacitor/share'] })).toEqual(['@capacitor/app', '@capacitor/share']);
+    expect(() => plugins({ plugins: ['qualquer-coisa'] })).toThrow(/'plugins'/);
+    expect(() => plugins({ anuncios: 'não' })).toThrow(/'anuncios'/);
+    expect(realAdMobIds(JSON.stringify(noAdsBuild()))).toEqual([]);
   });
   it('recursos: nome com acento e aspas escapado, cores do tema claro e do escuro', () => {
     const xml = gameResourcesXml(game);

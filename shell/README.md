@@ -18,7 +18,7 @@ Sai em `artefatos\<jogo>\<appId>-<versão>-debug.apk`, no checkout principal do 
 O que o `build.ts` faz, na ordem:
 
 1. Lê a linha do jogo em `games.json` e confere a máquina (JDK 21, Android SDK).
-2. Roda `pnpm install --frozen-lockfile` e `pnpm build` no repositório irmão do jogo (`..\..\<repo>`), com `VITE_ADSENSE_CLIENT` vazio (**AdSense não pode rodar dentro de app**) e `VITE_ADS_TEST=1` (AdMob com os blocos de teste do Google). `VITE_ANALISA_KEY`, se estiver no ambiente, passa.
+2. Roda `pnpm install --frozen-lockfile` e `pnpm build` (ou `npm`, se o jogo tiver `package-lock.json`) no repositório irmão do jogo (`..\..\<repo>`), com `VITE_ADSENSE_CLIENT` vazio (**AdSense não pode rodar dentro de app**) e `VITE_ADS_TEST=1` (AdMob com os blocos de teste do Google). `VITE_ANALISA_KEY`, se estiver no ambiente, passa.
 3. Copia o `dist` para `www\` sem o service worker (`sw.js`, `registerSW.js`, `workbox-*.js`), sem o manifesto do PWA e sem arquivos de buscador (`sitemap.xml`, `robots.txt`, `llms.txt`, `og\`). O pacote já é offline; um cache por cima dele serviria a versão antiga depois de atualizar o app. Falha se achar um id de AdSense no que vai para o pacote.
 4. Gera `capacitor.config.json`, `android\game.properties` e `android\app\src\game\res\` (nome, cores do tema claro e escuro, ícone).
 5. `cap sync android` e `gradlew clean assembleDebug` (o `clean` tira as sobras do jogo anterior, que é outro pacote no mesmo projeto).
@@ -78,6 +78,8 @@ No Windows, se o Gradle falhar com `Unable to establish loopback connection` (o 
 | `cor`, `corEscura` | fundo do jogo nos temas claro e escuro (janela e abertura, antes de a página desenhar; os mesmos `theme-color` do `index.html` do jogo) |
 | `icone`, `corDoIcone` | PNG quadrado e sangrado (sem cantos transparentes) dentro do `dist`, com 432 px ou mais, e a cor de fundo dele |
 | `orientacao` | `portrait` ou `any` |
+| `anuncios` | opcional, padrão `true`. `false`: o SDK do AdMob não entra no pacote e o release não pede ids |
+| `plugins` | opcional. Plugins do Capacitor que só este jogo leva (`@capacitor/share`, `@capacitor/haptics`); os outros pacotes não mudam |
 
 A versão do app é a do `package.json` do jogo. O `versionCode` sai dela (`1.2.3` vira `10203`); quando a casca mudar sem o jogo mudar, passe `--version-code`.
 

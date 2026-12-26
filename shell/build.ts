@@ -18,7 +18,7 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { adMobBuild, artifactName, capacitorConfig, certSha256, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, mergeEnv, missingAdMobUnits, parseGames, realAdMobIds, signingFromEnv, versionCodeOf, withoutSigning } from './lib/game.ts';
+import { adMobBuild, artifactName, capacitorConfig, certSha256, droppedFromApp, findGame, gameNightResourcesXml, gameProperties, gameResourcesXml, htmlForApp, mergeEnv, missingAdMobUnits, noAdsBuild, parseGames, realAdMobIds, signingFromEnv, versionCodeOf, withoutSigning } from './lib/game.ts';
 
 const shell = dirname(fileURLToPath(import.meta.url));
 const android = join(shell, 'android');
@@ -234,7 +234,7 @@ function main(): void {
   const dist = join(repo, 'dist');
   const variant = opts.release ? 'release' : 'debug';
   const buildEnv = opts.release ? releaseEnv(game.id) : process.env;
-  const ads = adMobBuild(variant, buildEnv);
+  const ads = game.anuncios ? adMobBuild(variant, buildEnv) : noAdsBuild();
   const signing = opts.release ? signingFromEnv(buildEnv) : null;
   if (signing && !existsSync(signing.keystore)) throw new Error(`Chave de release não encontrada em ${signing.keystore}.`);
   if (!opts.skipWebBuild) {
@@ -242,8 +242,11 @@ function main(): void {
     // AdSense não pode rodar dentro de app: o build do app sai sempre sem ele (e nunca como build de portal).
     // AdMob: o debug recebe sempre os blocos de teste do Google; o release, os reais. A assinatura não vai ao build web.
     const env = { ...withoutSigning(buildEnv), VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'android', ...ads.webEnv };
-    run('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, env, shell: isWindows });
-    run('pnpm', ['build'], { cwd: repo, env, shell: isWindows });
+    // O gerenciador é o do repositório do jogo: quem tem package-lock.json usa npm.
+    const npm = existsSync(join(repo, 'package-lock.json'));
+    if (npm) run('npm', ['install', '--no-save', '--no-audit', '--no-fund'], { cwd: repo, env, shell: isWindows });
+    else run('pnpm', ['install', '--frozen-lockfile'], { cwd: repo, env, shell: isWindows });
+    run(npm ? 'npm' : 'pnpm', ['run', 'build'], { cwd: repo, env, shell: isWindows });
   }
   if (!existsSync(join(dist, 'index.html'))) throw new Error(`Sem dist/index.html em ${repo}. Rode sem --skip-web-build.`);
 
@@ -266,7 +269,7 @@ function main(): void {
   }
   if (opts.release) {
     // Release só com os blocos reais deste jogo: um dist de debug, ou de outro jogo, não entra no AAB.
-    const missing = missingAdMobUnits(bundle, ads.webEnv);
+    const missing = game.anuncios ? missingAdMobUnits(bundle, ads.webEnv) : [];
     if (missing.length > 0) throw new Error(`O dist não leva os blocos reais de AdMob (${missing.join(', ')}). Gere o dist por este script, com --release e sem --skip-web-build.`);
     const foreign = realAdMobIds(bundle).filter((id) => !Object.values(ads.webEnv).includes(id) && id !== ads.appId);
     if (foreign.length > 0) throw new Error(`O dist leva ids de AdMob que não são os deste build (${foreign.join(', ')}).`);
@@ -321,7 +324,7 @@ function main(): void {
   let fingerprint = '';
   if (signing && aapt2) {
     const manifest = execFileSync(aapt2, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', builtApk], { encoding: 'utf8' });
-    if (!manifest.includes(ads.appId)) throw new Error('O manifesto do release não leva o App ID do AdMob deste jogo.');
+    if (game.anuncios && !manifest.includes(ads.appId)) throw new Error('O manifesto do release não leva o App ID do AdMob deste jogo.');
     if (/debuggable[^\n]*=\s*(true|0xffffffff)/.test(manifest)) throw new Error('O release saiu depurável.');
     const key = certSha256(keytool(['-list', '-v', '-keystore', signing.keystore, '-alias', signing.alias, '-storepass:env', 'RL_KEYSTORE_PASSWORD'], buildEnv));
     if (!key) throw new Error(`Não consegui ler o certificado '${signing.alias}' em ${signing.keystore} (alias ou senha).`);
@@ -336,7 +339,7 @@ function main(): void {
   const summary = `${(statSync(delivered).size / 1024 / 1024).toFixed(1)} MB, ${files.length} arquivos do jogo`;
   if (opts.release) {
     console.log(`\nAAB de release de '${game.id}': ${delivered} (${summary})`);
-    console.log(`Assinado com a chave de upload '${signing?.alias}' (SHA-256 ${fingerprint}), com os ids reais do AdMob.`);
+    console.log(`Assinado com a chave de upload '${signing?.alias}' (SHA-256 ${fingerprint})${game.anuncios ? ', com os ids reais do AdMob' : ', sem anúncios'}.`);
     console.log('Não instale em aparelho de teste. Nada foi enviado nem publicado.');
   } else {
     console.log(`\nAPK de debug de '${game.id}': ${delivered} (${summary})`);
