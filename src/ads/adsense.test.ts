@@ -133,6 +133,22 @@ describe('AdSense (H5 Games Ads)', () => {
   });
 });
 
+describe('fila trocada pelo script do Google', () => {
+  it('depois que o script carrega, pedidos e consentimento vão para o objeto novo', async () => {
+    const { win, pushed } = fakeWin();
+    const consent = new FakeConsentProvider('non-personalized');
+    const ads = new AdSenseProvider({ client: 'ca-pub-1', win, consent });
+    await ads.init({ nonPersonalized: false, childDirected: false });
+    const antes = pushed.length;
+    const nova = { requestNonPersonalizedAds: 1, push: (c: AdBreakConfig) => c.adBreakDone?.({ breakStatus: 'viewed' } as never) };
+    (window as { adsbygoogle?: unknown }).adsbygoogle = nova;
+    await expect(ads.showInterstitial()).resolves.toBe(true);
+    expect(pushed).toHaveLength(antes);
+    consent.set('personalized');
+    expect(nova.requestNonPersonalizedAds).toBe(0);
+  });
+});
+
 describe('AdSense + consentimento', () => {
   const flag = () => (window as { adsbygoogle?: { requestNonPersonalizedAds?: number } }).adsbygoogle!.requestNonPersonalizedAds;
   const adult = { nonPersonalized: false, childDirected: false };

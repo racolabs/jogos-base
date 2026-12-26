@@ -55,7 +55,6 @@
       "icone": "icone-512.png",
       "corDoIcone": "#2F62E8",
       "orientacao": "any",
-      "anuncios": false,
       "plugins": ["@capacitor/share", "@capacitor/haptics"]
     }
   ]
