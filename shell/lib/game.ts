@@ -21,7 +21,14 @@ export interface ShellGame {
   /** Fundo do ícone (#RRGGBB). */
   corDoIcone: string;
   orientacao: 'portrait' | 'any';
+  /** false: o jogo não tem anúncio, e o SDK do AdMob nem entra no pacote. */
+  anuncios: boolean;
+  /** Plugins do Capacitor que só este jogo leva, além dos comuns. */
+  plugins: string[];
 }
+
+/** Plugins opcionais que a tabela pode pedir. O haptics também traz a permissão de vibrar (navigator.vibrate). */
+export const OPTIONAL_PLUGINS: readonly string[] = ['@capacitor/share', '@capacitor/haptics'];
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -46,6 +53,10 @@ export function parseGames(raw: unknown): ShellGame[] {
     const nome = row.nome;
     if (typeof nome !== 'string' || nome.trim() === '' || nome.length > 30) throw new Error(`${where}: 'nome' tem de 1 a 30 caracteres.`);
     if (row.orientacao !== 'portrait' && row.orientacao !== 'any') throw new Error(`${where}: 'orientacao' é portrait ou any.`);
+    const anuncios = row.anuncios ?? true;
+    if (typeof anuncios !== 'boolean') throw new Error(`${where}: 'anuncios' é true ou false.`);
+    const plugins = row.plugins ?? [];
+    if (!Array.isArray(plugins) || !plugins.every((p): p is string => OPTIONAL_PLUGINS.includes(p as string))) throw new Error(`${where}: 'plugins' só aceita ${OPTIONAL_PLUGINS.join(', ')}.`);
     games.push({
       id: text('id', ID, 'usa letras minúsculas, números e hífen'),
       repo: text('repo', ID, 'é o nome da pasta do repositório do jogo'),
@@ -56,6 +67,8 @@ export function parseGames(raw: unknown): ShellGame[] {
       icone: text('icone', ICON, 'é um PNG na raiz do dist'),
       corDoIcone: text('corDoIcone', HEX, 'deve ser #RRGGBB'),
       orientacao: row.orientacao,
+      anuncios,
+      plugins,
     });
   }
   for (const key of ['id', 'appId'] as const) {
@@ -97,7 +110,12 @@ export function capacitorConfig(game: ShellGame): Record<string, unknown> {
     appId: game.appId,
     appName: game.nome,
     webDir: 'www',
-    android: { appendUserAgent: USER_AGENT_SUFFIX, allowMixedContent: false },
+    android: {
+      appendUserAgent: USER_AGENT_SUFFIX,
+      allowMixedContent: false,
+      // Lista fechada: um plugin que só um jogo usa não entra no pacote dos outros.
+      includePlugins: ['@capacitor/app', ...(game.anuncios ? ['@capacitor-community/admob'] : []), ...game.plugins],
+    },
   };
 }
 
@@ -161,6 +179,12 @@ export interface AdMobBuild {
  * plataformas (ADMOB_APP_ID e VITE_ADMOB_*); o que muda é o arquivo: `<jogo>.env` no Android, `<jogo>.ios.env` no iOS.
  */
 export const adMobEnvFile = (gameId: string, platform: ShellPlatform = 'android'): string => (platform === 'ios' ? `${gameId}.ios.env` : `${gameId}.env`);
+
+/** Jogo sem anúncio: nada de id real. O App ID de teste só preenche o manifesto; sem o SDK, ninguém o lê. */
+export const noAdsBuild = (): AdMobBuild => ({
+  appId: ADMOB_TEST_APP_ID,
+  webEnv: { ...Object.fromEntries(ADMOB_UNIT_VARS.map((k) => [k, ''])), VITE_ADS_TEST: '' },
+});
 
 /**
  * Os ids de anúncio de um build. Debug: sempre os de teste do Google, mesmo que os reais estejam no ambiente
