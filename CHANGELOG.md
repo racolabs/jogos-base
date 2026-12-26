@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.1
+
+- **AdSense** (`jogos-base/ads`): o script do Google troca `window.adsbygoogle` por outro objeto quando carrega, e o `AdSenseProvider` seguia escrevendo na fila antiga. Depois disso, pedidos de tela cheia e de premiado se perdiam (e a promessa não terminava), e a mudança de consentimento não chegava à rede. Agora ele usa sempre o objeto atual. O banner não era afetado. O AdMob (app) também não. **Para o jogo adotar**: só subir a versão da base.
+- **Casca**: o Bingo passa a ter anúncio.
+
 ## 0.20.0
 
 AdMob preparado para o iOS. O projeto iOS (`cap add ios`) não entra aqui, só a parte de anúncio.

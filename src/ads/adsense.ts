@@ -74,13 +74,14 @@ export class AdSenseProvider implements AdProvider {
     if (this.started) return;
     this.started = true;
     const w = this.w;
-    const q = (w.adsbygoogle = w.adsbygoogle || ([] as unknown as AdsQueue));
+    // O script do Google troca `adsbygoogle` por outro objeto ao carregar: pegue sempre o atual, nunca guarde a referência.
+    const q = () => (w.adsbygoogle ??= [] as unknown as AdsQueue);
     const consent = this.opts.consent;
     // Padrão não personalizado; só vira personalizado com consentimento explícito (e jogo que permite).
-    const apply = () => void (q.requestNonPersonalizedAds = !policy.nonPersonalized && !policy.childDirected && allowsPersonalization(consent?.state() ?? 'non-personalized') ? 0 : 1);
+    const apply = () => void (q().requestNonPersonalizedAds = !policy.nonPersonalized && !policy.childDirected && allowsPersonalization(consent?.state() ?? 'non-personalized') ? 0 : 1);
     apply();
     consent?.subscribe(apply);
-    w.adBreak = w.adConfig = (c: AdBreakConfig) => void q.push(c);
+    w.adBreak = w.adConfig = (c: AdBreakConfig) => void q().push(c);
     const doc = w.document;
     if (!doc.querySelector(`script[src^="${ADSENSE_SCRIPT}"]`)) {
       const s = doc.createElement('script');
