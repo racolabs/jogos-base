@@ -1,5 +1,11 @@
 # Changelog
 
+## Casca iOS (sem versão nova do pacote)
+
+- **Anúncios no app iOS** (`shell/build-ios.ts`): o simulador sai com os ids de teste do Google e o `--archive`, com os de `<jogo>.ios.env`. O Bingo fica sem AdMob no iOS (`anunciosIos: false`) até ter app lá.
+- **Banner no topo** (patch do plugin de AdMob): no iOS o banner `TOP_CENTER` com margem saía da tela por cima.
+- **Links de ajuda**: "Como jogar" e "Estratégias" não abriam no app iOS; agora abrem numa folha por cima do jogo.
+
 ## 0.20.1
 
 - **AdSense** (`jogos-base/ads`): o script do Google troca `window.adsbygoogle` por outro objeto quando carrega, e o `AdSenseProvider` seguia escrevendo na fila antiga. Depois disso, pedidos de tela cheia e de premiado se perdiam (e a promessa não terminava), e a mudança de consentimento não chegava à rede. Agora ele usa sempre o objeto atual. O banner não era afetado. O AdMob (app) também não. **Para o jogo adotar**: só subir a versão da base.

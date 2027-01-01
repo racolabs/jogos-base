@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@capacitor-community/admob@8.5.1':
-    hash: 5d377c7511bca3d3257229229c959667702c67c6510d7e20dda71043b3d1a43d
+    hash: 3048b2567faf8afe41f2241af97bb1b3d0d3105d5732024da1d0549999edaaa3
     path: patches/@capacitor-community__admob@8.5.1.patch
 
 importers:
@@ -15,7 +15,7 @@ importers:
     dependencies:
       '@capacitor-community/admob':
         specifier: 8.5.1
-        version: 8.5.1(patch_hash=5d377c7511bca3d3257229229c959667702c67c6510d7e20dda71043b3d1a43d)
+        version: 8.5.1(patch_hash=3048b2567faf8afe41f2241af97bb1b3d0d3105d5732024da1d0549999edaaa3)
       '@capacitor/android':
         specifier: 8.6.3
         version: 8.6.3(@capacitor/core@8.6.3)
@@ -485,7 +485,7 @@ packages:
 
 snapshots:
 
-  '@capacitor-community/admob@8.5.1(patch_hash=5d377c7511bca3d3257229229c959667702c67c6510d7e20dda71043b3d1a43d)':
+  '@capacitor-community/admob@8.5.1(patch_hash=3048b2567faf8afe41f2241af97bb1b3d0d3105d5732024da1d0549999edaaa3)':
     dependencies:
       '@capacitor/core': 8.6.3
       '@rdlabo/capacitor-docgen': 0.4.1
