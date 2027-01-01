@@ -191,10 +191,16 @@ describe('o dist dentro do app', () => {
   });
   describe('iOS', () => {
     const game = parseGames({ jogos: [row({ id: 'paciencia', repo: 'paciencia', appId: 'app.racolabs.paciencia', nome: "Paciência & 'Cia'" })] })[0] as ShellGame;
-    it('capacitor.config: user agent da casca iOS e só o plugin App (sem AdMob)', () => {
-      const cfg = capacitorConfig(game);
-      expect(cfg).toMatchObject({ ios: { appendUserAgent: 'RacoLabsIOS/1', includePlugins: ['@capacitor/app'] } });
+    it('capacitor.config: user agent da casca iOS, plugin App e AdMob', () => {
+      expect(capacitorConfig(game)).toMatchObject({ ios: { appendUserAgent: 'RacoLabsIOS/1', includePlugins: ['@capacitor/app', '@capacitor-community/admob'] } });
       expect(IOS_PLUGINS).not.toContain('@capacitor-community/admob');
+    });
+    it('anunciosIos false deixa o AdMob só fora do iOS; sozinho não liga anúncio', () => {
+      const cfg = capacitorConfig(parseGames({ jogos: [row({ anunciosIos: false })] })[0]!);
+      expect(cfg).toMatchObject({ ios: { includePlugins: ['@capacitor/app'] } });
+      expect((cfg.android as { includePlugins: string[] }).includePlugins).toContain('@capacitor-community/admob');
+      expect(parseGames({ jogos: [row({ anuncios: false })] })[0]!.anunciosIos).toBe(false);
+      expect(() => parseGames({ jogos: [row({ anuncios: false, anunciosIos: true })] })).toThrow(/'anunciosIos'/);
     });
     it('game.xcconfig: bundle id, nome, versão, build, time e só iPhone', () => {
       const x = gameXcconfig(game, { name: '1.2.3', build: 7 }, 'X95296Y9GG');
@@ -211,7 +217,7 @@ describe('o dist dentro do app', () => {
       expect(() => gameXcconfig({ ...game, nome: 'a"b' }, { name: '1.0.0', build: 1 }, 'X95296Y9GG')).toThrow();
     });
     it('plugins da tabela entram também no iOS', () => {
-      expect(capacitorConfig({ ...game, plugins: ['@capacitor/share'] })).toMatchObject({ ios: { includePlugins: ['@capacitor/app', '@capacitor/share'] } });
+      expect(capacitorConfig({ ...game, plugins: ['@capacitor/share'] })).toMatchObject({ ios: { includePlugins: ['@capacitor/app', '@capacitor-community/admob', '@capacitor/share'] } });
     });
     it('Info.plist: retrato fica igual, any ganha as duas paisagens', () => {
       const plist = readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8');

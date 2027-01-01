@@ -1,7 +1,7 @@
 diff --git a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
 index ab3842ca06c5ce2eaa8af62191cef835aeeef105..de317329b3af97bf4b29bb7d81e63c97cee09a45 100644
---- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt	
-+++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt	
+--- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
++++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdManager.kt
 @@ -2,6 +2,8 @@ package com.getcapacitor.community.admob.appopen
  
  import android.app.Activity
@@ -38,8 +38,8 @@ index ab3842ca06c5ce2eaa8af62191cef835aeeef105..de317329b3af97bf4b29bb7d81e63c97
          AppOpenAd.load(
 diff --git a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
 index 8ab8c846e7ceed18e0a1b85194294c7f49ae436f..c36d61ad2352708a6397688c613ace081ac9fc05 100644
---- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt	
-+++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt	
+--- a/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
++++ b/android/src/main/java/com/getcapacitor/community/admob/appopen/AppOpenAdPlugin.kt
 @@ -44,6 +44,7 @@ class AppOpenAdPlugin {
  
              manager.loadAd(
@@ -50,8 +50,8 @@ index 8ab8c846e7ceed18e0a1b85194294c7f49ae436f..c36d61ad2352708a6397688c613ace08
                      val adInfo = JSObject().apply {
 diff --git a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift
 index 0f1a2b3aebec3383f8c9af1071937719371284c2..6d316413e3cc3b5ce24de8b64608f85d2ef37544 100644
---- a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift	
-+++ b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift	
+--- a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift
++++ b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdManager.swift
 @@ -16,7 +16,7 @@ import UIKit
          self.adUnitId = adUnitId
      }
@@ -79,8 +79,8 @@ index 0f1a2b3aebec3383f8c9af1071937719371284c2..6d316413e3cc3b5ce24de8b64608f85d
                      self.appOpenAd = ad
 diff --git a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift
 index 36d9e8d096d0a814567311329a2c3f02f6639041..0665d8af8052ef6c50b3a511040243735f7e19d7 100644
---- a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift	
-+++ b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift	
+--- a/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift
++++ b/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift
 @@ -20,7 +20,7 @@ import UIKit
                  self.preparedManagers[adUnitId] = AppOpenAdManager(adUnitId: adUnitId)
              }
@@ -90,3 +90,18 @@ index 36d9e8d096d0a814567311329a2c3f02f6639041..0665d8af8052ef6c50b3a51104024373
                  self.lastPreparedAdId = adUnitId
                  notify(AppOpenAdPluginEvents.Loaded.rawValue, ["adUnitId": adUnitId])
                  call.resolve(["adUnitId": adUnitId])
+diff --git a/ios/Sources/AdMobPlugin/Banner/BannerExecutor.swift b/ios/Sources/AdMobPlugin/Banner/BannerExecutor.swift
+index 2204643cd9da8e418812d397b1a9334401ded77c..3ab3427d22e71e4ee070b1bc23b9d0e3ed066f24 100644
+--- a/ios/Sources/AdMobPlugin/Banner/BannerExecutor.swift
++++ b/ios/Sources/AdMobPlugin/Banner/BannerExecutor.swift
+@@ -275,7 +275,9 @@ class BannerExecutor: NSObject, BannerViewDelegate {
+                                         toItem: rootViewController.view.safeAreaLayoutGuide,
+                                         attribute: self.adPosition == "TOP_CENTER" ? .top : .bottom,
+                                         multiplier: 1,
+-                                        constant: CGFloat(Int(self.margin) * -1)),
++                                        // No topo a margem desce (positiva); embaixo, sobe (negativa). Com o sinal de baixo nos dois,
++                                        // o banner TOP_CENTER saía da tela por cima.
++                                        constant: CGFloat(self.adPosition == "TOP_CENTER" ? Int(self.margin) : -Int(self.margin))),
+                      NSLayoutConstraint(item: bannerView,
+                                         attribute: .centerX,
+                                         relatedBy: .equal,

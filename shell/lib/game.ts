@@ -23,6 +23,8 @@ export interface ShellGame {
   orientacao: 'portrait' | 'any';
   /** false: o jogo não tem anúncio, e o SDK do AdMob nem entra no pacote. */
   anuncios: boolean;
+  /** O mesmo no app iOS. Padrão: o de 'anuncios'. false enquanto o jogo não tiver app de iOS no AdMob. */
+  anunciosIos: boolean;
   /** Plugins do Capacitor que só este jogo leva, além dos comuns. */
   plugins: string[];
 }
@@ -55,6 +57,9 @@ export function parseGames(raw: unknown): ShellGame[] {
     if (row.orientacao !== 'portrait' && row.orientacao !== 'any') throw new Error(`${where}: 'orientacao' é portrait ou any.`);
     const anuncios = row.anuncios ?? true;
     if (typeof anuncios !== 'boolean') throw new Error(`${where}: 'anuncios' é true ou false.`);
+    const anunciosIos = row.anunciosIos ?? anuncios;
+    if (typeof anunciosIos !== 'boolean') throw new Error(`${where}: 'anunciosIos' é true ou false.`);
+    if (anunciosIos && !anuncios) throw new Error(`${where}: 'anunciosIos' não liga anúncio num jogo com 'anuncios' false.`);
     const plugins = row.plugins ?? [];
     if (!Array.isArray(plugins) || !plugins.every((p): p is string => OPTIONAL_PLUGINS.includes(p as string))) throw new Error(`${where}: 'plugins' só aceita ${OPTIONAL_PLUGINS.join(', ')}.`);
     games.push({
@@ -68,6 +73,7 @@ export function parseGames(raw: unknown): ShellGame[] {
       corDoIcone: text('corDoIcone', HEX, 'deve ser #RRGGBB'),
       orientacao: row.orientacao,
       anuncios,
+      anunciosIos,
       plugins,
     });
   }
@@ -116,8 +122,7 @@ export function capacitorConfig(game: ShellGame): Record<string, unknown> {
       // Lista fechada: um plugin que só um jogo usa não entra no pacote dos outros.
       includePlugins: ['@capacitor/app', ...(game.anuncios ? ['@capacitor-community/admob'] : []), ...game.plugins],
     },
-    // iOS sem AdMob por enquanto: o plugin de anúncio nem entra no app (sem ids de iOS, sem ATT, sem dado de anúncio).
-    ios: { appendUserAgent: IOS_USER_AGENT_SUFFIX, includePlugins: [...IOS_PLUGINS, ...game.plugins] },
+    ios: { appendUserAgent: IOS_USER_AGENT_SUFFIX, includePlugins: [...IOS_PLUGINS, ...(game.anunciosIos ? ['@capacitor-community/admob'] : []), ...game.plugins] },
   };
 }
 
@@ -125,7 +130,7 @@ export function capacitorConfig(game: ShellGame): Record<string, unknown> {
 
 /** O que a casca iOS acrescenta ao user agent (como RacoLabsAndroid/1 e RacoLabsWindows/1). */
 export const IOS_USER_AGENT_SUFFIX = 'RacoLabsIOS/1';
-/** Plugins que entram no app iOS de todos os jogos (os da tabela somam). O de AdMob fica de fora até haver ids de iOS. */
+/** Plugins que entram no app iOS de todos os jogos (os da tabela somam, e o de AdMob entra quando há 'anunciosIos'). */
 export const IOS_PLUGINS = ['@capacitor/app'] as const;
 /** Time da Apple (Team ID): 10 letras maiúsculas ou dígitos. */
 const TEAM = /^[A-Z0-9]{10}$/;

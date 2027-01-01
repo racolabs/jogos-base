@@ -1,5 +1,5 @@
 {
-  "_leia": "A tabela dos jogos da casca Capacitor. Trocar de jogo (node build.ts <id>) só lê esta tabela; o projeto nativo é o mesmo. repo é a pasta irmã do jogos-base com o jogo (React + Vite; pnpm build gera dist). appId é o applicationId no Android (e o bundle id no iOS, quando houver): não muda depois da primeira publicação. nome é o que aparece embaixo do ícone. cor e corEscura são o fundo do jogo nos temas claro e escuro (janela e abertura, antes de a página desenhar; os mesmos theme-color do index.html do jogo). icone é um PNG quadrado e sangrado (sem cantos transparentes) dentro do dist; corDoIcone é o fundo dele. orientacao: portrait ou any. anuncios (padrão true): false deixa o AdMob fora do pacote. plugins (opcional): plugins do Capacitor que só este jogo leva.",
+  "_leia": "A tabela dos jogos da casca Capacitor. Trocar de jogo (node build.ts <id>) só lê esta tabela; o projeto nativo é o mesmo. repo é a pasta irmã do jogos-base com o jogo (React + Vite; pnpm build gera dist). appId é o applicationId no Android (e o bundle id no iOS, quando houver): não muda depois da primeira publicação. nome é o que aparece embaixo do ícone. cor e corEscura são o fundo do jogo nos temas claro e escuro (janela e abertura, antes de a página desenhar; os mesmos theme-color do index.html do jogo). icone é um PNG quadrado e sangrado (sem cantos transparentes) dentro do dist; corDoIcone é o fundo dele. orientacao: portrait ou any. anuncios (padrão true): false deixa o AdMob fora do pacote. anunciosIos (padrão: o de anuncios): o mesmo só no app iOS. plugins (opcional): plugins do Capacitor que só este jogo leva.",
   "jogos": [
     {
       "id": "dobra",
@@ -55,6 +55,7 @@
       "icone": "icone-512.png",
       "corDoIcone": "#2F62E8",
       "orientacao": "any",
+      "anunciosIos": false,
       "plugins": ["@capacitor/share", "@capacitor/haptics"]
     }
   ]

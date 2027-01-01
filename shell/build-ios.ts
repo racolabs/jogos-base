@@ -3,7 +3,8 @@
  * node build-ios.ts <jogo> [--run] | --archive [--upload] [opções]
  *
  * Passos: (1) lê a linha do jogo em games.json; (2) roda "pnpm install --frozen-lockfile" e "pnpm build" no
- * repositório irmão do jogo, sem AdSense e sem AdMob (o iOS ainda não tem anúncio); (3) copia o dist para www/
+ * repositório irmão do jogo, sem AdSense e com o AdMob (blocos de teste no simulador; reais no --archive,
+ * lidos de <jogo>.ios.env na pasta de release); (3) copia o dist para www/
  * sem service worker nem arquivos de buscador (as mesmas regras do Android); (4) gera capacitor.config.json,
  * ios/App/game.xcconfig, o ícone e a cor de fundo; (5) "cap sync ios"; (6) compila:
  * - sem opção: build de debug para o simulador (com --run, instala e abre no simulador ligado);
@@ -16,9 +17,11 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { IOS_ICON_FILE, appIconContents, backgroundColorset, capacitorConfig, droppedFromApp, findGame, gameXcconfig, htmlForApp, infoPlistFor, parseGames, realAdMobIds, versionCodeOf } from './lib/game.ts';
+import { IOS_ICON_FILE, appIconContents, backgroundColorset, capacitorConfig, droppedFromApp, findGame, gameXcconfig, htmlForApp, infoPlistFor, parseGames, realAdMobIds, versionCodeOf, adMobBuild, adMobEnvFile, infoPlistWithAdMob, mergeEnv, missingAdMobUnits } from './lib/game.ts';
 
 const shell = dirname(fileURLToPath(import.meta.url));
 const iosApp = join(shell, 'ios', 'App');
@@ -74,6 +77,15 @@ function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.Proc
   if (res.status !== 0) throw new Error(`'${cmd} ${args.join(' ')}' falhou (código ${res.status}) em ${opts.cwd}`);
 }
 
+/**
+ * O ambiente do release: o do processo completado por <jogo>.ios.env da pasta de release da máquina (a mesma do
+ * Android, fora do git), onde moram os ids reais do AdMob do app iOS.
+ */
+function releaseEnv(gameId: string): NodeJS.ProcessEnv {
+  const file = join(resolve(process.env.RL_RELEASE_DIR ?? join(homedir(), '.racolabs', 'release')), adMobEnvFile(gameId, 'ios'));
+  return mergeEnv(process.env, existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {});
+}
+
 function mainCheckout(): string {
   try {
     const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: shell, encoding: 'utf8' }).trim();
@@ -113,7 +125,7 @@ function copyWeb(dist: string, www: string): string[] {
   return copied;
 }
 
-/** Variáveis de anúncio que não podem chegar ao build web do iOS (o app iOS não tem anúncio). */
+/** Variáveis de anúncio do ambiente: não passam direto ao build web; o que vai é o que adMobBuild devolve. */
 const AD_VARS = /^(VITE_ADMOB_|VITE_ADSENSE_|VITE_ADS_TEST$|ADMOB_APP_ID$)/;
 
 function main(): void {
@@ -132,15 +144,18 @@ function main(): void {
     run('pnpm', ['install', '--frozen-lockfile', '--ignore-workspace'], { cwd: shell });
   }
 
-  // --- 1. O dist do jogo, sem anúncio ---------------------------------------------------------------
+  // --- 1. O dist do jogo ------------------------------------------------------------------------------
   const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { version?: string };
   const versionName = pkg.version ?? '';
   const version = { name: versionName, build: opts.build ?? versionCodeOf(versionName) };
   const dist = join(repo, 'dist');
+  // Como no Android: simulador (debug) sempre com os ids de teste do Google; o arquivo da loja, com os reais.
+  const variant = opts.archive ? 'release' : 'debug';
+  const ads = game.anunciosIos ? adMobBuild(variant, opts.archive ? releaseEnv(game.id) : process.env, 'ios') : null;
   if (!opts.skipWebBuild) {
     step(`Build web de '${game.id}' em ${repo}`);
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !AD_VARS.test(k)));
-    Object.assign(env, { VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'ios' });
+    Object.assign(env, { VITE_ADSENSE_CLIENT: '', VITE_PORTAL: '', VITE_SHELL: 'ios', ...ads?.webEnv });
     // O gerenciador é o do repositório do jogo: quem tem package-lock.json usa npm.
     const npm = existsSync(join(repo, 'package-lock.json'));
     if (npm) run('npm', ['install', '--no-save', '--no-audit', '--no-fund'], { cwd: repo, env });
@@ -153,11 +168,20 @@ function main(): void {
   step(`Preparando '${game.id}' (${game.appId} ${version.name}, build ${version.build})`);
   const www = join(shell, 'www');
   const files = copyWeb(dist, www);
+  let bundle = '';
   for (const rel of files) {
     if (!/\.(js|html)$/.test(rel)) continue;
     const text = readFileSync(join(www, rel), 'utf8');
     if (/\bca-pub-\d{6,}/.test(text)) throw new Error(`O dist tem um id de AdSense (${rel}). Gere o dist por este script, sem --skip-web-build.`);
-    if (realAdMobIds(text).length > 0) throw new Error(`O dist tem bloco de AdMob (${rel}); o app iOS não leva anúncio. Gere o dist por este script.`);
+    // Só o release com anúncio leva bloco real: em aparelho de teste, anúncio real pode derrubar a conta.
+    if (!(ads && opts.archive) && realAdMobIds(text).length > 0) throw new Error(`O dist tem bloco real de AdMob (${rel}), e este build não o leva. Gere o dist por este script, sem --skip-web-build.`);
+    bundle += text;
+  }
+  if (ads && opts.archive) {
+    const missing = missingAdMobUnits(bundle, ads.webEnv);
+    if (missing.length > 0) throw new Error(`O dist não leva os blocos reais de AdMob (${missing.join(', ')}). Rode sem --skip-web-build.`);
+    const foreign = realAdMobIds(bundle).filter((id) => !Object.values(ads.webEnv).includes(id) && id !== ads.appId);
+    if (foreign.length > 0) throw new Error(`O dist leva ids de AdMob que não são os deste build (${foreign.join(', ')}).`);
   }
 
   // --- 3. O que muda de um jogo para outro ----------------------------------------------------------
@@ -167,7 +191,8 @@ function main(): void {
   if (size.width !== size.height || size.width < 432) throw new Error(`Ícone ${game.icone}: ${size.width}x${size.height}; precisa ser quadrado, com 432 px ou mais.`);
   writeFileSync(join(shell, 'capacitor.config.json'), `${JSON.stringify(capacitorConfig(game), null, 2)}\n`);
   writeFileSync(join(iosApp, 'game.xcconfig'), gameXcconfig(game, version, team || 'XXXXXXXXXX'));
-  writeFileSync(join(iosApp, 'game-Info.plist'), infoPlistFor(game, readFileSync(join(iosApp, 'App', 'Info.plist'), 'utf8')));
+  const infoPlist = infoPlistFor(game, readFileSync(join(iosApp, 'App', 'Info.plist'), 'utf8'));
+  writeFileSync(join(iosApp, 'game-Info.plist'), ads ? infoPlistWithAdMob(infoPlist, ads.appId) : infoPlist);
   const assets = join(iosApp, 'App', 'Assets.xcassets');
   const iconSet = join(assets, 'AppIcon.appiconset');
   const colorSet = join(assets, 'RLBackground.colorset');
@@ -184,6 +209,14 @@ function main(): void {
     throw new Error(`Ícone ${game.icone} tem canal alfa; a App Store recusa. Use um PNG sem transparência.`);
   }
 
+  // O app open do plugin de AdMob só sai não personalizado com o patch de shell/patches.
+  if (ads) {
+    const appOpen = join(shell, 'node_modules', '@capacitor-community', 'admob', 'ios', 'Sources', 'AdMobPlugin', 'AppOpen', 'AppOpenAdPlugin.swift');
+    if (!existsSync(appOpen) || !readFileSync(appOpen, 'utf8').includes('call.getBool("npa"')) {
+      throw new Error('O plugin de AdMob está sem o patch do app open não personalizado. Rode "pnpm install --frozen-lockfile --ignore-workspace" na pasta shell.');
+    }
+  }
+
   // --- 4. Capacitor ---------------------------------------------------------------------------------
   step('cap sync ios');
   run(process.execPath, [join(shell, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor'), 'sync', 'ios'], { cwd: shell });
@@ -191,7 +224,7 @@ function main(): void {
   if (!existsSync(join(publicDir, 'index.html'))) throw new Error('O cap sync não deixou o index.html em App/public.');
   if (existsSync(join(publicDir, 'sw.js'))) throw new Error('O service worker foi parar no pacote.');
   const spm = readFileSync(join(iosApp, 'CapApp-SPM', 'Package.swift'), 'utf8');
-  if (/admob/i.test(spm)) throw new Error('O plugin de AdMob entrou no app iOS (CapApp-SPM/Package.swift).');
+  if (/admob/i.test(spm) !== Boolean(ads)) throw new Error(`CapApp-SPM/Package.swift saiu ${ads ? 'sem' : 'com'} o plugin de AdMob.`);
 
   const project = ['-project', join(iosApp, 'App.xcodeproj'), '-scheme', 'App'];
   const derived = join(shell, 'ios', 'build');

@@ -154,19 +154,15 @@ RL_APPLE_TEAM=<TEAMID> node build-ios.ts dobra --archive --upload # envia o buil
 ```
 
 - O jogo da vez entra por `ios/App/game.xcconfig` (bundle id = `appId`, nome, versão, build e time), `AppIcon.appiconset` (o ícone da tabela ampliado para 1024 px, sem alfa) e `RLBackground.colorset` (fundo claro e escuro, também na abertura). Tudo é gerado e fica fora do git.
-- **Sem anúncio no iOS por enquanto**: o build web sai sem nenhuma variável de AdMob/AdSense e o plugin de AdMob nem entra no app (`ios.includePlugins`: o `@capacitor/app` e os `plugins` da tabela). Sem ATT nem dado de anúncio na ficha de privacidade.
+- **Anúncios (AdMob)**: o simulador (debug) sai com os ids de teste do Google; o `--archive`, com os reais de `<jogo>.ios.env` na pasta de release (`ADMOB_APP_ID` e os quatro `VITE_ADMOB_*` do app iOS no AdMob). `anunciosIos: false` na tabela deixa o AdMob fora do app iOS (é o caso do Bingo, que ainda não tem app de iOS no AdMob). Para testar um `--archive` no aparelho, não toque nos anúncios: são reais.
 - `RacoLabsViewController.swift`: páginas de pasta (`/pt/privacidade/`) com a mesma regra do `PaginaDePasta` do Android; `navigator.standalone = true` (o jogo não oferece "Adicionar à Tela de Início" dentro do app); `RacoLabsIOS/1` no user agent.
+- Links "em nova aba" para páginas do próprio jogo (Ajuda e mais) abrem numa folha por cima do jogo, sem JavaScript e com botão de fechar (`LinksDaCasca`, `PaginaViewController`). Sem isso o Capacitor os entrega ao sistema, que não abre `capacitor://`, e o toque não faz nada.
 - Só iPhone. `orientacao: any` libera a tela deitada (`game-Info.plist`, gerado a partir do `App/Info.plist`). O `CFBundleVersion` é o `versionCode` da versão; para enviar de novo a mesma versão, passe `--build <n>` maior.
 - Assinatura automática do Xcode (`-allowProvisioningUpdates`): a conta do time precisa estar em Xcode > Settings > Accounts.
 
 ### Anúncios no iOS
 
-A parte de anúncio já está pronta em `lib/game.ts` e na base; falta ligar no `build.ts` quando o projeto iOS existir:
-
-1. **Ids**: `adMobBuild(variant, env, 'ios')`. No debug sai o App ID de teste do iOS (`ca-app-pub-3940256099942544~1458002511`) e `VITE_ADS_TEST=1`. A base escolhe sozinha os blocos de teste do iOS pelo `Capacitor.getPlatform()`. No release, o ambiente vem de `releaseEnv` lendo `adMobEnvFile(jogo, 'ios')`, ou seja, `<jogo>.ios.env` na pasta de release, com `ADMOB_APP_ID` e os quatro `VITE_ADMOB_*` **do app iOS no AdMob** (são outros, diferentes dos do Android).
-2. **Build web separado**: o dist do iOS leva os blocos do iOS, então não dá para reaproveitar o `www\` do Android (o `missingAdMobUnits` e o `realAdMobIds` valem do mesmo jeito).
-3. **Info.plist**: depois do `cap sync ios`, `ios/App/App/Info.plist` = `infoPlistWithAdMob(plist, ads.appId)`. Grava o App ID e as redes SKAdNetwork; rodar de novo, ou trocar de jogo, só troca o App ID.
-4. **Patch**: conferir, como no Android, que `node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/AppOpen/AppOpenAdPlugin.swift` tem `call.getBool("npa")`.
+O `build-ios.ts` chama `adMobBuild(variant, env, 'ios')`, grava o App ID e as redes SKAdNetwork no `game-Info.plist` (`infoPlistWithAdMob`), confere o patch `npa` do app open em `AppOpenAdPlugin.swift` e falha se o plugin não entrar (ou entrar sem dever) no `CapApp-SPM`.
 
 Decisões, iguais às do Android:
 
